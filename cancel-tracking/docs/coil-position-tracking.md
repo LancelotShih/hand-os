@@ -3,8 +3,8 @@
 The tracker subtracts the coil-off ambient reference from each corrected
 field reading. The locator matches the resulting field in the saved map
 axes. Positions are in centimeters from the measured coil center to the
-active magnetometer. Operating steps are in the
-[architecture guide](../../docs/architecture.md#position-setup).
+active magnetometer. The shared loop in `earth_cancel.py` passes completed field samples directly to Locator. Operating steps are in the
+[architecture guide](architecture.md#position-setup).
 
 | Module | Responsibility |
 |---|---|
@@ -21,7 +21,10 @@ through **Flip preview polarity**. The first successful fit replaces the
 preview. Preview positions are marked in live samples and omitted from the
 recorded position columns and the inference stream.
 
-The field can match mirrored positions about the coil center. Fitted-model
+The numerical matcher searches the coil model for the residual field and uses
+the previous position when available. The locator checks map and correction
+compatibility before matching. Mirrored positions can produce the same field,
+and in the ideal model an entire circle in the middle plane can match. Fitted-model
 startup asks the user to choose when several matches are available. Later
 samples use the previous position, and **Switch to** lets the user select
 another current match. Local sensitivity and field mismatch do not prove

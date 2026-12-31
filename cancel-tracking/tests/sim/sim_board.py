@@ -3,9 +3,12 @@
 With a ``coil``, the board also sees its field at ``pos`` (cm, in the world axes,
 which are the board's own axes when ``q`` is the identity)."""
 
+from threading import Lock
+
 import math
 import random
 
+from earth_cancel import locate_sample
 from magtrack_src.geometry.vectors import add, quat_conj, quat_mul, quat_norm, quat_rotate
 
 AMBIENT_FIELD = (17.0, -4.0, -43.0)  # uniform, steady background in the fixed world axes
@@ -33,8 +36,10 @@ def axis_quat(axis, deg):
 
 class SimBoard:
     def __init__(self, tracker, gyro_bias=GYRO_BIAS, q=(1.0, 0.0, 0.0, 0.0),
-                 mag_gain=(1.0, 1.0, 1.0), coil=None):
+                 mag_gain=(1.0, 1.0, 1.0), coil=None, *, locator=None):
         self.tracker = tracker
+        self.locator = locator
+        self.setup_lock = Lock()
         self.coil = coil
         self.pos = (0.0, 0.0, 0.0)
         self.mag_gain = mag_gain
@@ -60,6 +65,8 @@ class SimBoard:
             mag = tuple(v + random.gauss(0, 0.4) for v in field)
         sample = self.tracker.update(accel, gyro, mag, self.t)
         if sample is not None:
+            if self.locator is not None:
+                locate_sample(sample, self.tracker, self.locator, self.setup_lock)
             self.samples.append(sample)
 
     def still(self, seconds):

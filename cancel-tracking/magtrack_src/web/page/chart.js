@@ -1,4 +1,4 @@
-// One plot per trace, per sensor, all on the same µT scale so they compare directly.
+// The field difference traces share one µT scale.
 const TRACES = [
   ["trace-size", "Field difference", s => s.size],
   ["trace-x", "Field difference along x", s => s.v[0]],
@@ -9,13 +9,12 @@ const NICE_TOPS = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
 const PLOT_LEFT = 38, PLOT_TOP = 20, PLOT_BOTTOM = 4, AXIS_BOTTOM = 18;
 let hoverFrac = null;              // pointer position across the plots, 0-1
 
-SIDES.forEach(side => {
-  side.part("traces").addEventListener("pointermove", e => {
-    const r = side.part("trace-size").getBoundingClientRect();
-    hoverFrac = Math.min(1, Math.max(0, (e.clientX - r.left - PLOT_LEFT) / (r.width - PLOT_LEFT)));
-  });
-  side.part("traces").addEventListener("pointerleave", () => { hoverFrac = null; });
+const fieldHistory = [];
+part("traces").addEventListener("pointermove", e => {
+  const r = part("trace-size").getBoundingClientRect();
+  hoverFrac = Math.min(1, Math.max(0, (e.clientX - r.left - PLOT_LEFT) / (r.width - PLOT_LEFT)));
 });
+part("traces").addEventListener("pointerleave", () => { hoverFrac = null; });
 
 function nearestSample(hist, t) {
   let best = null;
@@ -87,13 +86,10 @@ function drawTrace(canvas, signed, label, get, hist, spanS, lim, top, now, hover
 
 function drawCharts(spanS, lim) {
   const now = performance.now() / 1000;
-  const peak = Math.max(0, ...SIDES.flatMap(side =>
-    side.hist.map(s => Math.max(s.size, ...s.v.map(Math.abs)))));
+  const peak = Math.max(0, ...fieldHistory.map(s => Math.max(s.size, ...s.v.map(Math.abs))));
   const top = NICE_TOPS.find(t => t >= peak * 1.05) || peak * 1.05;
-  SIDES.forEach(side => {
-    const hover = hoverFrac === null ? null : nearestSample(side.hist, now - spanS + hoverFrac * spanS);
-    TRACES.forEach(([part, label, get], i) =>
-      drawTrace(side.part(part), part !== "trace-size", label, get, side.hist, spanS, lim, top, now,
-                hover, i === TRACES.length - 1));
-  });
+  const hover = hoverFrac === null ? null : nearestSample(fieldHistory, now - spanS + hoverFrac * spanS);
+  TRACES.forEach(([name, label, get], i) =>
+    drawTrace(part(name), name !== "trace-size", label, get, fieldHistory, spanS, lim, top, now,
+              hover, i === TRACES.length - 1));
 }

@@ -3,7 +3,7 @@
 Calculations for magnetometer correction and sensor mounting alignment. Results
 are saved to `data/calibration/` through `store.py`; the fitting functions only
 calculate values. Operating instructions and measurement definitions are in the
-[architecture](../../docs/architecture.md#magnetometer-calibration).
+[architecture](architecture.md#magnetometer-calibration).
 
 | File | Public names | Job |
 |---|---|---|
@@ -27,9 +27,12 @@ orientations. This rotation procedure is called a tumble in the code. Partial tu
 most of the ball empty. So the tumble counts which of **26 directions** the field
 has passed through: the 6 faces, 12 edges and 8 corners of a cube around the chip
 (a 3×3×3 grid minus its centre). **Calculate and save corrections** unlocks at 10 of 26
-(`TUMBLE_MIN_COVERAGE`). Counting only starts once every axis has swung at least
-20 µT either way, because noise on a still board looks like it points everywhere.
-The page's tumble ball shows the same 26 rings.
+and at least 500 accepted readings. Coverage starts counting when the smallest
+observed axis half-range is at least 20 µT and at least 80% of the largest
+axis half-range. This keeps noise or a sweep dominated by one axis from
+counting as broad coverage. In PCB mode, a bias-corrected gyro magnitude
+above 90°/s rejects magnetic readings until 0.1 s after the last above-threshold
+gyro reading.
 
 ## Mounting (`mounting.py`)
 
@@ -43,27 +46,24 @@ the wrong way, and the error doesn't cancel.
   the exact mapping, `(x, −y, −z)`, and it's hard-coded in `hardware/icm20948.py`.
   The fit still runs on the ICM, but its result is only shown, as "Estimated sensor mounting tilt". The implementation assumes the fixed axis map is sufficient; this
   displayed fit is a diagnostic, not an independent measurement of the actual mounting.
-- **MMC5983MA:** it's on its own breakout, standing on its side about 1 cm away.
-  Its axes are turned by some number of quarter turns, plus a small tilt from how it
-  was soldered. Each degree of tilt left in costs about 1 µT of error, so it's
-  measured and applied.
+- **MMC5983MA:** PCB mode fits and applies the board-mounted MMC-to-IMU transform.
 
 How it's measured: the ambient vector is assumed fixed throughout the tumble. With the right mounting, every tumble
 reading, turned back by the gyro's orientation at that moment, points the same way.
 `fit_axes` evaluates the quarter-turn layouts with the sensor's required
 handedness, then fine-tunes the best layout to include the tilt.
 
-- **Saved in:** `data/calibration/mmc_mounting.json`. **Clear sensor calibration** keeps
-  it, because it's a fact about how the hardware is built. Tumble again only if the
-  MMC is remounted.
+- **Saved in:** PCB mode uses the endpoint-specific `mounting.json` under
+  `data/calibration/`.
+  **Clear sensor calibration** keeps the mounting file.
 - **Field polarity.** Turning alone can't distinguish a layout from its exact
   opposite. The MMC5983MA's SET-polarity axes are left-handed, so its fitted
   transform to the ICM frame changes handedness. At load time, older MMC
   alignments with the opposite overall sign are corrected.
 - **Weak point:** unlike the tumble fit, this trusts the gyro through the whole
-  tumble, so orientation-estimation errors affect the result (`docs/critique-2026-11-03.md`, point 6).
+  tumble, so orientation-estimation errors affect the result ([November critique](trash/critique-2026-11-03.md), point 6).
 - **Only applied to the MMC.** The current tumble still computes this diagnostic
-  for the ICM when the MMC is disabled.
+  in standalone ICM-20948 mode.
 
 ## Inspecting the fit
 
@@ -82,8 +82,8 @@ not travel in the live stream.
 
 The ellipsoid is axis-aligned: no cross-axis terms are fitted. Its three radii
 are scaled to their own average, so absolute field scale is not independently
-calibrated. `spread_after_ut` scores the same points used for fitting, relative
-to their mean corrected strength. It does not establish direction or position
+calibrated. `spread_after_ut` is the 95th-percentile absolute deviation from
+the mean corrected field magnitude on the same samples used for fitting. It does not establish direction or position
 accuracy. `passed` is diagnostic; the tracker currently applies a fitted result
 even when false.
 
@@ -96,7 +96,7 @@ returning them. It exposes rejected-file reasons through `load_error` and
 Shared `validation.py` contains numeric/shape checks and `persistence.py` owns
 JSON serialization and complete-file replacement. File formats, compatibility,
 and limits are specified in the architecture's
-[persistence section](../../docs/architecture.md#persistence-streaming-and-reproducibility).
+[persistence section](architecture.md#persistence-streaming-and-reproducibility).
 
 The ambient field can include a uniform contribution other than Earth. Its
 strength must still fit the configured tumble range (20-100 uT by default).
@@ -108,6 +108,6 @@ identify the source of the field or verify uniformity across the working area.
 - **Used by:** `tracking/tracker.py` (runs the tumble and applies the results), and
   `earth_cancel.py` (loads saved files at startup).
 - **Settings:** `TUMBLE_*`, `PASS_UT`, file paths in `config.py`.
-- **Tests:** `tests/test_tumble.py`, `tests/test_pair.py` for mounting, and
+- **Tests:** `tests/test_tumble.py`, `tests/test_magnetometer.py` for mounting, and
   `tests/test_saved_calibration.py` for validation and write failures.
-- **Saved files:** see [architecture.md](../../docs/architecture.md#persistence-streaming-and-reproducibility).
+- **Saved files:** see [architecture.md](architecture.md#persistence-streaming-and-reproducibility).

@@ -1,26 +1,34 @@
 # Architecture
 
-This is the maintained guide for setup, operation, and the current implementation,
-including its limits. [CLAUDE.md](../CLAUDE.md) contains repository conventions.
-Proposed changes and confirmed edge cases are in the
-[architecture review](architecture-review-2026-11-12.md).
-[Next steps](next-steps.md) records the agreed future behavior and proposed
-implementation order. This document describes the current code only.
+On the Pi, the tracker captures ambient field with the coil off and estimates
+position from the remaining field with the coil on. PCB mode (`--pcb`) uses
+the ICM-20600 for orientation and the MMC5983MA for magnetic measurements.
+Legacy ICM-20948 mode is the CLI default and uses its integrated AK09916 for
+position. The Pi does not control the coil current.
 
-Start with [running the application](#running-the-application),
-[magnetometer calibration](#magnetometer-calibration), or
-[position setup](#position-setup). The [component map](#components-and-dependencies)
-links to package-specific implementation guides.
+## From chip readings to XYZ
+
+1. **[Hardware](sensor-acquisition.md)** reads and timestamps the IMU and
+   magnetometer over I²C, since the readings arrive at different times.
+2. **[Orientation](orientation-estimation.md)** turns gyro and accelerometer
+   readings into a history of board poses without using the coil-sensitive
+   magnetometer as a live heading input.
+3. **[Calibration](magnetometer-calibration.md)** uses a coil-off tumble to
+   estimate offset, gains, and mounting alignment, then saves those corrections
+   for live tracking.
+4. **[Tracking](magnetic-tracking.md)** applies the saved corrections, rotates
+   each magnetic sample using its measurement-time pose, and subtracts the
+   coil-off ambient reference from the averaged field in map axes.
+5. **[Position](coil-position-tracking.md)** searches the coil model for XYZ
+   candidates that match the residual field, using the previous position
+   when available to choose between matches.
+
+Start with the [bench guide](user-guide.md) or see the
+[component map](#components-and-dependencies) for implementation ownership.
+[Developer conventions](CLAUDE.md) and [historical reviews and plans](trash/)
+are also available.
 
 ## Scope and operating conditions
-
-The current application is a Raspberry Pi bench experiment: a moving ICM-20948
-near a fixed coil. The default mode uses the ICM's AK09916 for position.
-PCB mode takes orientation from the ICM-20600 and uses the MMC5983MA for position.
-The gyroscope measures rotation rate, the accelerometer measures acceleration
-including gravity, and the magnetometer measures the magnetic field.
-An MMC5983MA can run beside it for comparison; it is off by default (`MMC_ON`,
-`--mmc` / `--no-mmc`). The Pi does not control the coil current.
 
 The confirmed working target is about 5 mm accuracy within 15 cm of the coil,
 at 10-20 position updates per second. These are targets, not guarantees made
@@ -28,7 +36,8 @@ by the solver or the tests. Tracking relative to a moving palm-mounted coil
 would require an additional way to account for the coil's changing pose.
 
 The model assumes a fixed ambient field, stable coil output, rigid sensor
-mounting, and repeatable reference captures at one physical mark and orientation.
+mounting, and a still board during each coil-off capture. A compatible
+recapture can use a different location and pose within the uniform working area.
 
 ## Running the application
 
@@ -37,7 +46,6 @@ run from `cancel-tracking/`:
 
 ```bash
 ./earth_cancel.py          # ICM only
-./earth_cancel.py --mmc    # include the optional MMC
 ./earth_cancel.py --pcb    # ICM-20600 and MMC5983MA on switch 0x71, channel 0
 ```
 
@@ -76,11 +84,9 @@ deliberately choose different axes for an empty map.
 The application neither senses nor controls the physical coil power; its
 `coil_on` status records the user's confirmation.
 
-Each sensor panel has an **Apply magnetometer midpoint and scale corrections**
-switch. The initial settings
-are `ICM_USE_CALIBRATION` and `MMC_USE_CALIBRATION`; the switches are not saved
-between runs. Their effect is defined in [field calculation](#field-calculation),
-and reference replacement is described in [lifecycle](#lifecycle).
+The **Apply magnetometer midpoint and scale corrections** switch starts at
+`ICM_USE_CALIBRATION` in both modes. Its state is reset on restart.
+See [field calculation](#field-calculation) and [lifecycle](#lifecycle).
 
 ### Bringing up a sensor PCB
 
@@ -115,39 +121,6 @@ gravity. After about a quarter second of stable acceleration and low rotation,
 it corrects larger tilt errors faster. This correction uses the gyro and
 accelerometer and does not supply a heading reference.
 
-### Comparing the magnetometers
-
-Run with `--mmc` and keep the coil off for this comparison: the sensors sit at
-different positions and would otherwise see different coil fields.
-
-1. Complete the [magnetometer rotation calibration](#magnetometer-calibration).
-2. Click **Start recording**, turn the board through large angles, rest it for a few
-   seconds, then click **Stop recording**.
-3. Score the log:
-
-```bash
-python3 -m magtrack_src.recording.compare data/logs/<name>
-```
-
-The report compares the angle between measured and reference fields, the size
-of their three-component difference, variation while the board appears still,
-and reading rate. The median is the value with half the readings at or below it;
-the 95% value has 95% at or below it. Only samples with at least
-`PASS_MIN_TURN_DEG` (30 degrees) of board rotation from the reference orientation
-count toward the field-comparison scores. Agreement near the reference
-orientation proves little. The still-variation calculation uses raw readings
-averaged into 50 ms intervals; it combines variation across all three axes.
-It reports the square root of the sum of the three axes' pooled sample
-variances, rather than an average per-axis value. For example, 1 uT of sample
-variation on each axis gives about 1.73 uT combined variation. It includes any
-field changes during the selected intervals, not only the sensor's own noise.
-
-The two panels use the same template, chart scale, and 3D camera. Orientation,
-gyroscope zero-rate estimates, and long pauses between updates are shown once
-using the ICM tracker's values. Without
-the MMC, only the ICM panel appears. The documented Pi setup uses a shared
-100 kHz I2C bus; the application does not measure or configure that speed.
-
 ## Fixed ambient field and captured reference
 
 **The ambient field is the background field throughout the working area.** It
@@ -181,11 +154,14 @@ The tracker holds this reference constant while the coil is on.
 
 ## Field calculation
 
-For one magnetometer reading `m`:
+For each magnetometer reading `m`, apply the corrections and rotate it into
+map axes at its measurement time. Average the rotated vectors before subtracting
+the reference. PCB mode uses three readings per field output.
 
 ```text
 corrected = axes * (gains elementwise-multiplied by m - offset)
-measured  = R_at_measurement * corrected
+rotated   = R_at_measurement * corrected
+measured  = mean(rotated vectors in the current block)
 error     = measured - reference_field
 ```
 
@@ -227,8 +203,7 @@ all contribute to position error.
 | `coil_field` / `Coil.field(position)` | Position-dependent coil contribution |
 | `error` | Measured field minus captured reference; includes measurement/model errors as well as the coil-field difference |
 
-The readouts use the following meanings. These names also apply to saved plots
-and the command-line comparison report.
+The readouts and saved plots use the following meanings.
 
 | Displayed quantity | What it means | Code/output name |
 |---|---|---|
@@ -252,7 +227,6 @@ Existing output names remain at the compatibility boundary: sample `predicted`
 is `reference_field`, `predicted_mag` is its magnitude, and CSV `predicted_*_ut`
 columns contain its components. Status JSON still uses `earth` for the same
 reference vector and `capturing: "earth"` for reference capture in progress.
-Comparison dictionaries also retain the key `direction` for field-angle scores.
 These historical names do not imply a separate Earth-only measurement, predicted
 field, or independently measured accuracy.
 
@@ -301,28 +275,27 @@ and entries to use the same convention.
 
 ### Measurement time
 
-Acquisition uses `time.monotonic()`. The ICM timestamp is taken **after** its
-register reads, not from a hardware timestamp. Its magnetic age is estimated
-by `MAG_LATENCY_S`. The MMC timestamp is the midpoint of its two measurement
-completion times. `Tracker._q_at` selects the last stored orientation at or
-before that time, clamping to the oldest available one; it does not interpolate.
+See [acquisition timing](sensor-acquisition.md#pcb-timing) for how the PCB
+timestamps the MMC and IMU readings, selects a pose, and turns raw reads into
+field outputs. The legacy ICM-20948 integrated magnetometer uses the
+`MAG_LATENCY_S` age estimate.
 
 ## Components and dependencies
 
-`earth_cancel.py` constructs stores, trackers, the optional MMC reader,
+`earth_cancel.py` constructs the calibration store, Tracker,
 `Locator`, `DataLog`, `Feed`, and the HTTP server. It starts the acquisition
 threads and handles shutdown.
 
 | Package | Owns | Boundary and exceptions |
 |---|---|---|
-| [hardware](../magtrack_src/hardware/sensor-acquisition.md) | Drivers, read loops, connection retry | The only production code importing `smbus2`; the ICM loop calls injected tracking, logging, and feed objects |
-| [geometry](../magtrack_src/geometry/vector-and-quaternion-math.md) | Tuple vector/quaternion operations | No hardware, file, or web access |
-| [orientation](../magtrack_src/orientation/orientation-estimation.md) | Madgwick step and gyro-rest estimator | No hardware, file, or web access; `Tracker` owns their state/history |
-| [calibration](../magtrack_src/calibration/magnetometer-calibration.md) | Tumble and mounting fits, JSON store | Fits are pure calculations; `CalibrationFile` performs file I/O |
-| [tracking](../magtrack_src/tracking/magnetic-tracking.md) | Per-sensor processing steps and `Pair` coordination | No hardware/web imports; `Tracker` calls its injected store during control operations |
-| [position](../magtrack_src/position/coil-position-tracking.md) | Coil model, numerical fitting, live solve, point collection | `Locator` also owns threads and JSON persistence |
-| [recording](../magtrack_src/recording/recording-and-analysis.md) | CSV writing, log plots, comparison | `schema.py` owns column definitions, row formatting and reading; `data_log` still requests plots on recording stop |
-| [web](../magtrack_src/web/web-interface.md) | HTTP routes, feed buffer, browser scripts | Calls injected services; browser scripts share globals in HTML load order |
+| [hardware](sensor-acquisition.md) | Sensor drivers and PCB switch routing | The only production code importing `smbus2` |
+| [geometry](vector-and-quaternion-math.md) | Tuple vector/quaternion operations | No hardware, file, or web access |
+| [orientation](orientation-estimation.md) | Madgwick step and gyro-rest estimator | No hardware, file, or web access; `Tracker` owns their state/history |
+| [calibration](magnetometer-calibration.md) | Tumble and mounting fits, JSON store | Fits are pure calculations; `CalibrationFile` performs file I/O |
+| [tracking](magnetic-tracking.md) | Orientation, calibration, ambient reference, and field averaging | No hardware/web imports; `Tracker` calls its injected store during control operations |
+| [position](coil-position-tracking.md) | Coil model, numerical fitting, live solve, point collection | `Locator` also owns threads and JSON persistence |
+| [recording](recording-and-analysis.md) | CSV writing and log plots | `schema.py` owns column definitions, row formatting and reading; `data_log` still requests plots on recording stop |
+| [web](web-interface.md) | HTTP routes, feed buffer, browser scripts | Calls injected services; browser scripts share globals in HTML load order |
 | Shared saved-data helpers | `validation.py`: finite numbers, three-component vectors and orthogonal mounting matrices; `persistence.py`: JSON reads and temporary-file replacement | Validation has no I/O; persistence does not own live state or operation ordering |
 
 These links are the package guides. They describe local implementation details;
@@ -330,9 +303,7 @@ system behavior and operating instructions are maintained here. `tests/` contain
 the hardware-free suites and simulator. Runtime output goes under `data/`, whose
 files are listed under [persistence](#persistence-streaming-and-reproducibility).
 
-Source imports and runtime calls are different boundaries: `Pair` does not
-import hardware or position classes, but it calls its injected reader and
-locator. The package diagram alone is not a guarantee of independent services.
+The [inference WebSocket interface](websocket_interface.md) describes the laptop stream.
 
 Within `position`, `coil_model.py` owns the field and local movement-per-field-change
 calculations, `coil_fit.py` owns numerical fitting, and `position_solver.py`
@@ -344,22 +315,25 @@ the previous or user-selected position.
 
 ## One acquisition step
 
-```text
-PCB mode: SensorPCB.read() -> ICM accel/gyro and timed MMC field
-Legacy mode: IMU.read() -> accel/gyro and fresh AK09916 field, if ready
-  Pair.update()
-    update the primary Tracker
-    update the optional legacy comparison Tracker from the newest MMC reading
-    attach the latest comparison sample and Locator result to primary view samples
-  DataLog.add() -> write CSV when recording
-  Feed.push() -> attach sequence number and retain sample
-  HTTP /stream -> deliver buffered samples and orientation/status events
-```
+Both modes run [`sensor_loop`](../earth_cancel.py) with one Tracker and one Locator.
 
-Each Tracker integrates orientation, estimates gyro bias, and rotates magnetic
-readings individually before averaging them in fixed-count blocks. The legacy
-comparison reader keeps only the newest unread MMC reading. PCB mode takes the
-primary field directly from the MMC and preserves the conversion timestamp.
+1. PCB mode reads acceleration, gyro, and the field from `SensorPCB`. The
+   difference between the IMU and MMC timestamps supplies magnetic age. Legacy
+   mode reads the integrated AK09916 and uses `MAG_LATENCY_S` with the
+   host timestamp taken after the ICM-20948 read.
+2. `Tracker.update()` estimates orientation and emits completed field blocks.
+   PCB mode averages three magnetic readings. Legacy mode averages five.
+3. The loop checks the current reference, corrections, and coil state and
+   installs the compatible map frame before calling `Locator.update()`.
+   Locator matches the field and selects or exposes position branches. The loop
+   checks again before publishing a result from the lookup.
+4. `DataLog.add()` records raw reads and completed field blocks when recording
+   is active. The loop stamps completed samples with acquisition time and
+   pushes them to `Feed` for browser and inference streaming.
+
+The HTTP handler uses the same Tracker and Locator. A setup lock orders
+map-frame installation with ambient capture, point-capture startup, and map reset.
+The lookup runs outside that lock so controls can invalidate obsolete work.
 
 ## Data contracts
 
@@ -371,7 +345,7 @@ in locator status lets the server reject edits from an outdated table.
 | Producer | Fields and availability |
 |---|---|
 | `Tracker._sample` | Orientation and field values, sample frame/reference/correction IDs, and `coil_field` when the ambient reference is ready and the coil is confirmed on |
-| `Pair.update` | `mmc` for a cached legacy comparison sample and `locate` when a locator is supplied |
+| Acquisition loop | `locate` for the position result |
 | `Locator.update` | Position, distance, mismatch, local sensitivity, and ambiguity information. `preview` identifies a default-model position. A missing position includes a reason. |
 | Sensor loop and feed | `timestamp_ms` from the monotonic acquisition clock and an incrementing `seq` |
 | Status | Connection and calibration state, orientation, recorded points, matching position choices, and fitted or preview coil information |
@@ -385,7 +359,7 @@ Rotation calibration, called a tumble in the code, corrects sensor readings
 before the reference is measured and subtracted. It is separate from measuring
 the ambient/reference field.
 
-With the coil off, click **Calibrate magnetometers**. Slowly turn the PCB
+With the coil off, click **Calibrate magnetometer**. Slowly turn the PCB
 through different faces and diagonals while staying near one spot. The 3D
 guide labels the sensor's positive X, Y and Z directions. The black arrow is
 the most recent accepted magnetic field direction in those axes. Green
@@ -401,9 +375,8 @@ and start again with slower turns, since lost heading can affect the
 orientation of later samples too.
 
 **Calculate and save corrections** requires at least 500 accepted readings
-and 10 of 26 field directions. In legacy comparison mode, an attached MMC
-with unknown mounting also needs enough coverage. After saving in the
-tracking app, keep the coil off, set the PCB down, and click
+and 10 of 26 field directions. After saving, keep the coil off, set the board
+down, and click
 **Measure ambient** to restore the field comparison.
 
 The fit works as follows:
@@ -431,9 +404,8 @@ The measured and reference arrows should remain close in the saved axes.
 The 5 µT field difference is a bench target. To check position accuracy,
 use known positions that were held out of the coil fit.
 
-The MMC also uses hardware SET/RESET to remove its own sensor offset and defaults
-to software magnetic correction off. That assumes the hardware correction is
-sufficient; fields from attached materials may still require software correction.
+The PCB MMC uses hardware SET/RESET to remove the chip’s common offset.
+Software correction still accounts for fixed magnetic contributions on the board.
 Its mounting fit remains applied even with the software switch off and must be
 repeated after remounting. A tumble alone cannot resolve the overall magnetic
 sign. The app uses the MMC's datasheet handedness to choose it. At startup,
@@ -519,7 +491,7 @@ assumed polarity until you choose the matching setting or fit a model. [Magnetic
    Preview positions are displayed in the browser. The inference stream and
    the position columns in recordings use fitted positions.
 3. Hold the PCB at a known location. Measure in centimeters from the coil center
-   to the active MMC center along the saved X, Y and Z axes. Enter those numbers
+   to the active magnetometer center along the saved X, Y and Z axes. Enter those numbers
    and click **Record field at entered position**. Collect 8–12 points spread
    around the area, including different heights. Fitting starts at four distinct
    positions. If you entered the wrong coordinates, click **Edit** on that
@@ -572,13 +544,10 @@ not independent acquisition or global tracking accuracy.
 |---|---|
 | Main | HTTP accept loop, shutdown orchestration |
 | HTTP request threads | Controls, status/file reads, tumble fitting, log start/stop and plot generation; one long-lived thread per stream |
-| ICM acquisition thread | Reads IMU, updates both trackers and live position, writes log rows, pushes feed samples |
-| Optional MMC thread | Reads SET/RESET pairs, replaces its latest-unread slot |
+| Acquisition thread | Reads the selected hardware, updates Tracker and Locator, writes log rows, and pushes field samples |
 | Locator worker threads | Coil fitting/checks and some saves; a new fit can be launched while an older one runs |
 
-Trackers, locator, log, feed buffer, and MMC slot have individual locks.
-Connection/error attributes and `Pair` coordination/caches do not share one
-transaction lock. Locator saves also have a save lock. Sensor and coil stores
+Tracker, locator, log, and feed buffer have individual locks. Locator saves also have a save lock. Sensor and coil stores
 use the shared temporary-file replacement helper.
 
 Each `Tracker` has a calibration revision. Reset, Cancel, starting another
@@ -634,14 +603,14 @@ The application checks that fields and models share saved map and correction IDs
 The acquisition, web, and recording work share the Python process and have no
 real-time scheduling guarantee.
 
-Drivers retry `OSError` after `I2C_RETRY_DELAY_S` (0.5 seconds). On ICM reopening, both trackers
-keep their reference and previous orientation, clear their orientation histories
+The acquisition loops retry `OSError` after `I2C_RETRY_DELAY_S` (0.5 seconds).
+After reopening the PCB or legacy ICM, the affected Trackers keep their
+reference and previous orientation, clear their orientation histories
 and sample blocks, and request a minimum tilt correction from the next accel
 reading. Heading motion during the outage is unobservable. The last position estimate
 is retained. If the board moved while disconnected, switch the coil off
 and measure ambient again to recover orientation. The page shows a dismissible
-reconnect warning. MMC-only reconnects
-do not reset the MMC tracker. An ordinary IMU step longer than `MAX_GAP_S` is
+reconnect warning. An ordinary IMU step longer than `MAX_GAP_S` is
 counted and skipped for integration, without recovering the motion that was not measured.
 
 Recording startup opens its CSV files locally, writes and flushes their
@@ -683,19 +652,18 @@ available, such as a missing fresh magnetic reading or reference field.
 
 | Artifact | Contents and limits |
 |---|---|
-| `data/calibration/earth_cancel_offset.json` and `earth_cancel_mmc_offset.json` | Per-sensor offset in scaled units, gains, and bias at the last saved tumble |
-| `data/calibration/earth_cancel_tumble_log.json` and `earth_cancel_mmc_tumble_log.json` | Per-sensor raw magnetic points and result from the last saved attempt; not the per-reading orientation/timestamp history |
-| `data/calibration/mmc_mounting.json` | MMC axis mapping; tracked in git, retained by sensor reset |
+| `data/calibration/earth_cancel_offset.json` or PCB endpoint `corrections.json` | Per-sensor offset in scaled units, gains, and bias at the last saved tumble |
+| `data/calibration/earth_cancel_tumble_log.json` or PCB endpoint `tumble.json` | Per-sensor raw magnetic points and result from the last saved attempt; not the per-reading orientation/timestamp history |
+| PCB endpoint `mounting.json` | MMC axis mapping retained by sensor reset |
 | `data/calibration/coil_cal.json` and PCB endpoint `coil.json` | Map frame, entered positions, absolute field vectors, reading variation, and fitted model |
-| `data/logs/<start>/raw.csv` | Every ICM loop reading in board axes without software offset removal; fresh AK values or blanks, consumed MMC values in chip axes and their ages |
-| `samples.csv` | Rounded estimates at the ICM display-update rate, position coordinates, orientation, and history/ambiguity flags; cached MMC values can repeat; columns and row formatting live in `recording/schema.py` |
+| `data/logs/<start>/raw.csv` | Every raw acquisition read before software correction. Primary magnetic columns contain PCB MMC chip-axis data or fresh AK values. |
+| `samples.csv` | Rounded estimates at the primary field-update rate, position coordinates, orientation, and history/ambiguity flags; columns and row formatting live in `recording/schema.py` |
 | `info.json` | Tracker/locator status at log start, not a complete configuration or history of subsequent changes |
 | `plot.html` | Self-contained field plots and interactive 3D position/orientation playback generated at stop or by the plotting CLI; ambiguous path sections are marked, while missing positions and long gaps break the trace |
 
 CSV time is monotonic seconds from the first logged reading; folder names and
 metadata use wall time. Mid-run bias, reference, calibration, and model changes
-are not fully recorded as events. Old position columns carry no origin version,
-so historical home-relative logs need care when interpreted by current tools.
+are not fully recorded as events.
 
 Saved sensor and coil calibration files are validated before any of their
 values are installed. Vectors must have exactly three finite numeric components;
@@ -744,7 +712,7 @@ python3 -m unittest
 ```
 
 Hardware is not required.
-Suites cover parsing, tracking/capture, tumble fitting, mounting/comparison,
+Suites cover parsing, tracking/capture, tumble fitting, mounting,
 position fitting/paths, HTTP integration, logging, and plots.
 
 The simulator steps idealized motion at 500 Hz. It includes noise, gyro bias,
@@ -753,6 +721,6 @@ the solver. It omits hand translation acceleration, general cross-axis magnetic
 distortion, realistic temperature/scale drift, background gradients, and real
 bus/timestamp behavior. Many integration tests exercise sequential control
 operations; passing them does not establish concurrent lifecycle correctness
-or physical accuracy. See the review for gaps and proposed boundaries.
+or physical accuracy. The [November review](trash/architecture-review-2026-11-12.md) records earlier findings.
 In particular, simulated axis directions cannot validate their own mapping;
 the ICM-20948 axis map comes from its datasheet, section 15.

@@ -208,8 +208,8 @@ function showFitAttempt(container, status, {points, result}) {
   return () => observer.disconnect();
 }
 
-for (const side of SIDES) {
-  const button = side.part("loadfit"), status = side.part("fitstatus"), plots = side.part("fitplots");
+(function initFitView() {
+  const button = part("loadfit"), status = part("fitstatus"), plots = part("fitplots");
   let dispose;
   button.onclick = async () => {
     button.disabled = true;
@@ -217,7 +217,7 @@ for (const side of SIDES) {
     dispose?.();
     plots.replaceChildren();
     try {
-      const response = await fetch("/tumble/" + side.key, {cache: "no-store"});
+      const response = await fetch("/tumble", {cache: "no-store"});
       if (!response.ok) throw new Error("Could not load the last tumble.");
       const {attempt, error} = await response.json();
       if (error) throw new Error(error);
@@ -229,4 +229,4 @@ for (const side of SIDES) {
       button.disabled = false;
     }
   };
-}
+})();

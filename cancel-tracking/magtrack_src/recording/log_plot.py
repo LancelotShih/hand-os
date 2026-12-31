@@ -6,7 +6,7 @@ points so a spike can't disappear.
 
 To redraw a log:  python3 -m magtrack_src.recording.log_plot data/logs/<name>
 
-Used by: recording/data_log.py, recording/compare.py.  Uses: config.
+Used by: recording/data_log.py.  Uses: config.
 """
 
 import html
@@ -17,8 +17,7 @@ from pathlib import Path
 
 from magtrack_src.config import PASS_MIN_TURN_DEG, PASS_UT
 
-# Compatibility exports: existing callers may still import these here.
-from magtrack_src.recording.schema import SAMPLE_COLUMNS, read_samples
+from magtrack_src.recording.schema import read_samples
 
 MAX_BUCKETS = 1500        # thinning: at most two points per bucket
 MAX_GAP_S = 1.0           # a longer gap in the data breaks the line
@@ -53,14 +52,9 @@ def time_ticks(end):
     return [i * step for i in range(int(end // step) + 1)]
 
 
-def has_mmc(c):
-    """Older logs, and runs with the MMC off, hold one magnetometer."""
-    return any(v is not None for v in c.get("mmc_error_ut", ()))
-
-
-def summarize(c, prefix=""):
-    errors = [e for e in c[prefix + "error_ut"] if e is not None]
-    turned = [e for e, t in zip(c[prefix + "error_ut"], c["turn_deg"])
+def summarize(c):
+    errors = [e for e in c["error_ut"] if e is not None]
+    turned = [e for e, t in zip(c["error_ut"], c["turn_deg"])
               if e is not None and t >= PASS_MIN_TURN_DEG]
     return {"seconds": c["t_s"][-1] if c["t_s"] else 0.0,
             "samples": len(c["t_s"]),
@@ -107,21 +101,11 @@ def _plot(title, unit, points, low, high, target, end, top_y, last):
 
 def _traces(c):
     ts = c["t_s"]
-    sides = (("ICM ", ""), ("MMC ", "mmc_")) if has_mmc(c) else (("", ""),)
     names = ("error_x_ut", "error_y_ut", "error_z_ut", "error_ut")
-    top = nice_top(max((abs(v) for _, p in sides for k in names for v in c[p + k] if v is not None),
-                       default=0.0))
-    traces = []
-    if has_mmc(c):                  # every plot in a pair shares one scale
-        deg = nice_top(max((v for _, p in sides for v in c[p + "error_deg"] if v is not None),
-                           default=0.0))
-        traces += [(f"{label}angle between measured and reference fields", "°", thin(ts, c[p + "error_deg"]), 0.0, deg, ())
-                   for label, p in sides]
-    traces += [(f"{label}field difference from the reference", "µT", thin(ts, c[p + "error_ut"]), 0.0, top, (PASS_UT,))
-               for label, p in sides]
-    for axis in "xyz":
-        traces += [(f"{label}field difference along {axis}", "µT",
-                    thin(ts, c[f"{p}error_{axis}_ut"]), -top, top, ()) for label, p in sides]
+    top = nice_top(max((abs(v) for name in names for v in c[name] if v is not None), default=0.0))
+    traces = [("field difference from the reference", "µT", thin(ts, c["error_ut"]), 0.0, top, (PASS_UT,))]
+    traces += [(f"field difference along {axis}", "µT", thin(ts, c[f"error_{axis}_ut"]), -top, top, ())
+               for axis in "xyz"]
     traces.append(("Board rotation since reference measurement", "°", thin(ts, c["turn_deg"]), 0.0, 180.0,
                    (PASS_MIN_TURN_DEG,)))
     if any(v is not None for v in c.get("pos_x_cm", ())):
@@ -189,15 +173,13 @@ def render(name, c):
                  HEADER_H + i * (PLOT_H + HEADER_H), i == rows - 1)
            for i, (title, unit, points, low, high, target) in enumerate(traces)]
     fmt = lambda v, u: "–" if v is None else f"{v:.1f} {u}"
-    tiles = "".join((_tile("Recording duration", f'{stats["seconds"]:.1f} s'),
-                     _tile("Recorded view samples", f'{stats["samples"]:,}')))
-    for label, prefix in (("ICM ", ""), ("MMC ", "mmc_")) if has_mmc(c) else (("", ""),):
-        side = summarize(c, prefix)
-        tiles += "".join((
-            _tile(f"{label}mean field difference from the reference", fmt(side["mean"], "µT")),
-            _tile(f"{label}largest field difference from the reference", fmt(side["worst"], "µT")),
-            _tile(f"{label}samples below {PASS_UT:g} µT, after at least {PASS_MIN_TURN_DEG:g}° board rotation",
-                  fmt(side["under"], "%"))))
+    tiles = "".join((
+        _tile("Recording duration", f'{stats["seconds"]:.1f} s'),
+        _tile("Recorded view samples", f'{stats["samples"]:,}'),
+        _tile("mean field difference from the reference", fmt(stats["mean"], "µT")),
+        _tile("largest field difference from the reference", fmt(stats["worst"], "µT")),
+        _tile(f"samples below {PASS_UT:g} µT, after at least {PASS_MIN_TURN_DEG:g}° board rotation",
+              fmt(stats["under"], "%"))))
     data = json.dumps([{"name": f"{t[0]} ({t[1]})", "points": [[round(p[0], 3), round(p[1], 2)] for p in t[2]]}
                        for t in traces], separators=(",", ":"))
     trajectory = json.dumps(trajectory_data(c), separators=(",", ":"))

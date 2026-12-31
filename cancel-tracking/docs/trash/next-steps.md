@@ -3,7 +3,7 @@
 Agreed behavior from the November 12, 2026 interview, with the lookup-table
 approach selected on November 17. This records remaining work and implementation
 progress. See
-[architecture.md](architecture.md) for current behavior and the
+[architecture.md](../architecture.md) for current behavior and the
 [source review](architecture-review-2026-11-12.md) for findings and evidence.
 
 ## Implementation progress: November 17
@@ -14,8 +14,8 @@ fitting and existing position solve/checks now live in separate modules;
 measurements have named fields with explicit units. Shared recording columns,
 CSV formatting and file reading now live outside the plot renderer. Current
 ownership and record meanings are described in the architecture's
-[component map](architecture.md#components-and-dependencies) and
-[data contracts](architecture.md#data-contracts).
+[component map](../architecture.md#components-and-dependencies) and
+[data contracts](../architecture.md#data-contracts).
 
 All 121 baseline tests passed before extraction. After extraction, all 125 tests
 passed, including new import-boundary, compatibility and measurement-file
@@ -39,7 +39,7 @@ both CSV opens, header writing and flushing, cleanup and retry. The combined
 three-axis variation calculation is unchanged; its report label is explicit
 and a new test checks the sum of the axis variances. All 130 tests passed after
 these changes. Current behavior and retained partial attempt folders are
-described under [failure handling](architecture.md#threads-locks-and-failure-handling).
+described under [failure handling](../architecture.md#threads-locks-and-failure-handling).
 
 The locator reliability increment adds local calibration revisions, rejects
 obsolete fit/position results, cancels point capture on Clear and resets fitting
@@ -163,11 +163,11 @@ Audit these existing boundaries before changing the tracking calculation:
 
 | Boundary | Current code | Required verification |
 |---|---|---|
-| Native magnetometer axes to ICM accelerometer/gyroscope axes | [`mag_to_body`](../magtrack_src/hardware/icm20948.py) maps `(x, y, z)` to `(x, -y, -z)` | Compare both package-axis diagrams, pin-1 orientation, and the actual PCB mounting. This maps between hardware definitions; it does not assign compass directions. |
-| Gyroscope/accelerometer axes to internal level directions | [`quat_from_gravity`](../magtrack_src/geometry/vectors.py) and initial orientation in [`Tracker`](../magtrack_src/tracking/tracker.py) | Keep this internal rotation distinct from native sensor axes. Initial heading is currently arbitrary. |
-| Internal orientation to captured reference directions | `Tracker._q_ref`, `_sample`, and [`ReferenceCapture`](../magtrack_src/tracking/reference_capture.py) | Remove the dependency on a home capture while retaining correct orientation compensation at each magnetic reading's measurement time. |
-| MMC axes to common calculation axes | [`fit_axes`](../magtrack_src/calibration/mounting.py) and loaded mounting correction | Verify mounting, handedness and polarity independently; self-consistent cancellation does not prove the native axes were interpreted correctly. |
-| Field/table coordinates to displayed and entered positions | [`Locator`](../magtrack_src/position/locate.py), [`position_view.js`](../magtrack_src/web/page/position_view.js), and [`board_view.js`](../magtrack_src/web/page/board_view.js) | Ensure physical calibration measurements, table vectors, displayed axes and saved data all use the declared directions. Do not silently reinterpret old files. |
+| Native magnetometer axes to ICM accelerometer/gyroscope axes | [`mag_to_body`](../../magtrack_src/hardware/icm20948.py) maps `(x, y, z)` to `(x, -y, -z)` | Compare both package-axis diagrams, pin-1 orientation, and the actual PCB mounting. This maps between hardware definitions; it does not assign compass directions. |
+| Gyroscope/accelerometer axes to internal level directions | [`quat_from_gravity`](../../magtrack_src/geometry/vectors.py) and initial orientation in [`Tracker`](../../magtrack_src/tracking/tracker.py) | Keep this internal rotation distinct from native sensor axes. Initial heading is currently arbitrary. |
+| Internal orientation to captured reference directions | `Tracker._q_ref`, `_sample`, and [`ReferenceCapture`](../../magtrack_src/tracking/reference_capture.py) | Remove the dependency on a home capture while retaining correct orientation compensation at each magnetic reading's measurement time. |
+| MMC axes to common calculation axes | [`fit_axes`](../../magtrack_src/calibration/mounting.py) and loaded mounting correction | Verify mounting, handedness and polarity independently; self-consistent cancellation does not prove the native axes were interpreted correctly. |
+| Field/table coordinates to displayed and entered positions | [`Locator`](../../magtrack_src/position/locate.py), [`position_view.js`](../../magtrack_src/web/page/position_view.js), and [`board_view.js`](../../magtrack_src/web/page/board_view.js) | Ensure physical calibration measurements, table vectors, displayed axes and saved data all use the declared directions. Do not silently reinterpret old files. |
 
 The manufacturer supplies separate accelerometer/gyroscope and magnetometer
 axis diagrams in [ICM-20948 datasheet section 15, Figures 12 and 13](https://product.tdk.com/system/files/dam/doc/product/sensor/mortion-inertial/imu/data_sheet/ds-000189-icm-20948-v1.5.pdf#page=83).

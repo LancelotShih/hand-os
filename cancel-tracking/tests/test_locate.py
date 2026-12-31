@@ -15,7 +15,6 @@ from magtrack_src.position.coil_model import Coil, mm_per_ut
 from magtrack_src.position.coil_fit import fit_coil
 from magtrack_src.position.position_solver import check_points, solve
 from magtrack_src.position.locate import Locator
-from magtrack_src.tracking.pair import Pair
 from magtrack_src.tracking.tracker import Tracker
 from tests.sim.sim_board import AMBIENT_FIELD, GYRO_BIAS, OFFSET, SimBoard
 
@@ -98,12 +97,12 @@ class OnTheBoard(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / "coil.json"
         self.locator = Locator(self.path)
-        self.pair = Pair(Tracker(OFFSET, GYRO_BIAS, require_coil_off=True), locator=self.locator)
-        self.board = SimBoard(self.pair)
-        self.pair.capture_ambient(True)
+        self.tracker = Tracker(OFFSET, GYRO_BIAS, require_coil_off=True)
+        self.board = SimBoard(self.tracker, locator=self.locator)
+        self.tracker.capture_reference_field(coil_off_confirmed=True)
         self.board.still(1.2)
         self.board.coil = END_ON
-        self.pair.coil_power(True)
+        self.tracker.set_coil_power(True)
 
     def tearDown(self):
         run_locator(self.locator)
@@ -112,7 +111,7 @@ class OnTheBoard(unittest.TestCase):
     def capture(self, p):
         self.board.pos = p
         self.board.still(0.3)
-        self.pair.capture_point(p)
+        self.locator.capture_point(p)
         while self.locator.status()["capturing"]:
             self.board.still(0.1)
         run_locator(self.locator)
@@ -160,14 +159,9 @@ class OnTheBoard(unittest.TestCase):
         self.assertIsNotNone(reloaded.coil)
 
     def test_clear_cancels_recording_and_discards_model(self):
-        self.pair.capture_point(SPOTS[0])
+        self.locator.capture_point(SPOTS[0])
         self.locator.clear_points()
         self.board.pos = SPOTS[0]
         self.board.still(0.6)
         self.assertEqual(self.locator.points, [])
         self.assertFalse(self.locator.status()["capturing"])
-
-    def test_no_field_recording_before_coil_on_confirmation(self):
-        self.pair.coil_power(False)
-        with self.assertRaises(ValueError):
-            self.pair.capture_point(SPOTS[0])

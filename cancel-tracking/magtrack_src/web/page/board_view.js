@@ -38,27 +38,24 @@ function resetView() {
   setTips(false);
 }
 
-// one camera: turning either view turns both, so they always show the same angle
-SIDES.forEach(side => {
-  const view = side.part("view");
-  view.addEventListener("pointerdown", e => {
-    dragFrom = [e.clientX, e.clientY];
-    view.setPointerCapture(e.pointerId);
-  });
-  view.addEventListener("pointermove", e => {
-    if (!dragFrom) return;
-    camera.yaw += (e.clientX - dragFrom[0]) * 0.5;
-    camera.pitch = Math.max(-89, Math.min(89, camera.pitch + (e.clientY - dragFrom[1]) * 0.5));
-    dragFrom = [e.clientX, e.clientY];
-  });
-  view.addEventListener("pointerup", () => { dragFrom = null; });
-  view.addEventListener("pointercancel", () => { dragFrom = null; });
-  view.addEventListener("wheel", e => {
-    e.preventDefault();
-    camera.zoom = Math.max(0.5, Math.min(8, camera.zoom * Math.exp(-e.deltaY * 0.001)));
-  }, {passive: false});
-  view.addEventListener("dblclick", resetView);
+const view = part("view");
+view.addEventListener("pointerdown", e => {
+  dragFrom = [e.clientX, e.clientY];
+  view.setPointerCapture(e.pointerId);
 });
+view.addEventListener("pointermove", e => {
+  if (!dragFrom) return;
+  camera.yaw += (e.clientX - dragFrom[0]) * 0.5;
+  camera.pitch = Math.max(-89, Math.min(89, camera.pitch + (e.clientY - dragFrom[1]) * 0.5));
+  dragFrom = [e.clientX, e.clientY];
+});
+view.addEventListener("pointerup", () => { dragFrom = null; });
+view.addEventListener("pointercancel", () => { dragFrom = null; });
+view.addEventListener("wheel", e => {
+  e.preventDefault();
+  camera.zoom = Math.max(0.5, Math.min(8, camera.zoom * Math.exp(-e.deltaY * 0.001)));
+}, {passive: false});
+view.addEventListener("dblclick", resetView);
 $("resetview").onclick = resetView;
 $("tips").onclick = () => setTips(!camera.tips);
 

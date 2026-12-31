@@ -32,9 +32,8 @@ class ModuleBoundaries(unittest.TestCase):
                        "magtrack_src.position.locate"):
             self.assertFalse(any(name.startswith(prefix) for name in modules), prefix)
 
-    def test_recording_reader_and_comparison_do_not_import_plotting(self):
-        modules = self.imported_project_modules("magtrack_src.recording.schema",
-                                                "magtrack_src.recording.compare")
+    def test_recording_reader_does_not_import_plotting(self):
+        modules = self.imported_project_modules("magtrack_src.recording.schema")
         self.assertNotIn("magtrack_src.recording.log_plot", modules)
         self.assertNotIn("magtrack_src.recording.data_log", modules)
 
@@ -46,7 +45,6 @@ class ModuleBoundaries(unittest.TestCase):
                              ("solve", position_solver), ("check_points", position_solver),
                              ("left_out_check", position_solver)):
             self.assertIs(getattr(locate, name), getattr(module, name))
-        self.assertIs(log_plot.SAMPLE_COLUMNS, schema.SAMPLE_COLUMNS)
         self.assertIs(log_plot.read_samples, schema.read_samples)
         self.assertIs(data_log.RAW_COLUMNS, schema.RAW_COLUMNS)
 

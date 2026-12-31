@@ -44,7 +44,7 @@
     <details id="sensoroptions" class="setup-options">
       <summary>Sensor calibration</summary>
       <div class="option-actions">
-        <button id="tumble">Calibrate magnetometers</button><button class="info" data-info="calibrateMagnetometers"></button>
+        <button id="tumble">Calibrate magnetometer</button><button class="info" data-info="calibrateMagnetometers"></button>
         <button id="reset">Clear sensor calibration</button><button class="info" data-info="clearSensorCalibration"></button>
       </div>
     </details>
@@ -168,12 +168,9 @@
     </dl>
     <p id="gyroclip" role="status" hidden></p>
   </div>
-  <div id="sides"></div>
-</main>
-<template id="side">
-  <section class="side">
+  <section id="sensorpanel">
     <div class="card">
-      <h2 class="sidename"></h2><span class="rate">&ndash;</span>
+      <h2 class="sensorname">Magnetometer</h2><span class="rate">&ndash;</span>
       <label class="calswitch"><input type="checkbox" class="usecal"> Apply magnetometer midpoint and scale corrections</label><button class="info" data-info="applyMagnetometerCorrections"></button>
       <div class="status"></div>
     </div>
@@ -223,12 +220,11 @@
         <canvas class="trace-y"></canvas>
         <canvas class="trace-z"></canvas>
       </div>
-      <div class="legend"><span>Difference from the reference field during the last 20 seconds, in &micro;T. All sensors use the same scale. Colors show whether the difference is within the configured comparison threshold. With the coil on, sensor movement is expected to change the field. <button class="info" data-info="fieldDifferenceCharts"></button></span></div>
+      <div class="legend"><span>Difference from the reference field during the last 20 seconds, in &micro;T. Colors show whether the difference is within the configured comparison threshold. With the coil on, sensor movement is expected to change the field. <button class="info" data-info="fieldDifferenceCharts"></button></span></div>
     </div>
   </section>
-</template>
+</main>
 <script src="draw.js"></script>
-<script src="sides.js"></script>
 <script src="board_view.js"></script>
 <script src="sweep_view.js"></script>
 <script src="chart.js"></script>

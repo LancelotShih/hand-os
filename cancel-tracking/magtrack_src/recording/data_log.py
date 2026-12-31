@@ -1,12 +1,12 @@
 """Records a run to its own folder, named by the time it started.
 
     logs/2026-10-30_23-15-02/
-        raw.csv        every ICM step and consumed MMC readings, before correction
+        raw.csv        every acquisition step before correction
         samples.csv    what the view showed: orientation, field, error, position
         info.json      tracker/locator status at start, not a full event history
         plot.html      the visual, written when the log stops
 
-Used by: earth_cancel.py, hardware/icm_loop.py, web/server.py.
+Used by: earth_cancel.py, web/server.py.
 Uses: recording/schema.py; recording/log_plot.py when a recording stops.
 """
 
@@ -79,10 +79,8 @@ class DataLog:
                 raise
             return folder.name
 
-    def add(self, now, accel, gyro, mag, sample, mmc=None):
-        """One sensor reading (``mag`` may be ``None``) and its view sample, if
-        any.  ``mmc`` is a fresh MMC ``(field in chip axes, age)``.  A disk problem
-        ends the log, never the sensor loop."""
+    def add(self, now, accel, gyro, mag, sample):
+        """Record one acquisition read and an optional completed field sample."""
         with self._lock:
             if self._folder is None:
                 return
@@ -90,8 +88,7 @@ class DataLog:
                 self._t0 = self._flushed = now
             t = now - self._t0
             try:
-                field, age = mmc or ([None] * 3, None)
-                self._raw.writerow(format_cells([t, *accel, *gyro, *(mag or [None] * 3), *field, age]))
+                self._raw.writerow(format_cells([t, *accel, *gyro, *(mag or [None] * 3)]))
                 if sample is not None:
                     self._samples.writerow(sample_row(t, sample))
                     self._rows += 1

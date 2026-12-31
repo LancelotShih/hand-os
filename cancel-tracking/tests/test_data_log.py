@@ -76,7 +76,14 @@ class Logging(unittest.TestCase):
                          ["info.json", "plot.html", "raw.csv", "samples.csv"])
         with open(folder / "raw.csv", newline="") as f:
             raw = list(csv.DictReader(f))
-        self.assertEqual(list(raw[0]), RAW_COLUMNS)
+        self.assertEqual(list(raw[0]), ["t_s", "ax_g", "ay_g", "az_g", "gx_dps", "gy_dps", "gz_dps",
+                                        "mx_ut", "my_ut", "mz_ut"])
+        with (folder / "samples.csv").open(newline="") as f:
+            samples = csv.reader(f)
+            header = next(samples)
+            self.assertEqual(header, SAMPLE_COLUMNS)
+            self.assertFalse(any(name.startswith("mmc_") for name in header))
+            self.assertTrue(all(len(row) == len(header) for row in samples))
         self.assertGreater(len(raw), 1000)                  # every reading, 500 Hz here
         self.assertTrue(any(r["mx_ut"] for r in raw))
         self.assertTrue(any(not r["mx_ut"] for r in raw))   # no fresh magnetometer sample
@@ -262,24 +269,13 @@ class Plot(unittest.TestCase):
         self.assertEqual(len(re.findall('class="trace"', svg)), 5)
         self.assertNotIn("{{", text)
 
-    def test_older_logs_with_the_old_column_names_still_read(self):
-        with tempfile.TemporaryDirectory() as d:
-            header = [name.replace("error", "residual") for name in SAMPLE_COLUMNS]
-            with open(Path(d) / "samples.csv", "w", newline="") as f:
-                w = csv.writer(f)
-                w.writerow(header)
-                w.writerow([0.1] * len(header))
-            c = read_samples(d)
-        self.assertEqual(c["error_ut"], [0.1])
-        self.assertEqual(c["error_x_ut"], [0.1])
-
     def test_a_gap_breaks_the_line(self):
         c = {name: [] for name in SAMPLE_COLUMNS}
         for t in (0.0, 0.1, 0.2, 5.0, 5.1):
             for name in SAMPLE_COLUMNS:
                 c[name].append(1.0)
             c["t_s"][-1] = t
-        self.assertEqual(render("x", c).count('class="trace"'), 28)     # 11 plots, two sensors, 3 positions
+        self.assertEqual(render("x", c).count('class="trace"'), 16)     # Two segments each for eight traces
 
     def test_trajectory_replay_embeds_pose_and_keeps_missing_fixes_as_gaps(self):
         c = {name: [None, None, None] for name in SAMPLE_COLUMNS}

@@ -10,22 +10,20 @@ ballCanvas.width = ballCanvas.height = BALL_PIXELS;
 const ballContext = ballCanvas.getContext("2d");
 const ballImage = ballContext.createImageData(BALL_PIXELS, BALL_PIXELS);
 
-SIDES.forEach(side => {
-  const sweep = side.part("sweep");
-  sweep.addEventListener("pointerdown", e => {
-    ballDragFrom = [e.clientX, e.clientY];
-    sweep.setPointerCapture(e.pointerId);
-  });
-  sweep.addEventListener("pointermove", e => {
-    if (!ballDragFrom) return;
-    ballCamera.yaw += (e.clientX - ballDragFrom[0]) * 0.5;
-    ballCamera.pitch = Math.max(-89, Math.min(89, ballCamera.pitch + (e.clientY - ballDragFrom[1]) * 0.5));
-    ballDragFrom = [e.clientX, e.clientY];
-  });
-  sweep.addEventListener("pointerup", () => { ballDragFrom = null; });
-  sweep.addEventListener("pointercancel", () => { ballDragFrom = null; });
-  sweep.addEventListener("dblclick", () => { ballCamera.yaw = -35; ballCamera.pitch = 35; });
+const sweep = part("sweep");
+sweep.addEventListener("pointerdown", e => {
+  ballDragFrom = [e.clientX, e.clientY];
+  sweep.setPointerCapture(e.pointerId);
 });
+sweep.addEventListener("pointermove", e => {
+  if (!ballDragFrom) return;
+  ballCamera.yaw += (e.clientX - ballDragFrom[0]) * 0.5;
+  ballCamera.pitch = Math.max(-89, Math.min(89, ballCamera.pitch + (e.clientY - ballDragFrom[1]) * 0.5));
+  ballDragFrom = [e.clientX, e.clientY];
+});
+sweep.addEventListener("pointerup", () => { ballDragFrom = null; });
+sweep.addEventListener("pointercancel", () => { ballDragFrom = null; });
+sweep.addEventListener("dblclick", () => { ballCamera.yaw = -35; ballCamera.pitch = 35; });
 
 function ballProject(p) {
   const a = ballCamera.yaw * Math.PI / 180, e = ballCamera.pitch * Math.PI / 180;

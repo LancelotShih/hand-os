@@ -5,7 +5,7 @@ confirmed: continuously powered stationary coil, moving ICM, optional MMC,
 about 15 cm range, and a 5 mm accuracy target. The operating code is useful and
 working; this review identifies limits and edge cases, not a failed experiment.
 
-The [architecture](architecture.md) describes existing behavior. This document
+The [architecture](../architecture.md) describes existing behavior. This document
 records findings and proposed changes. The [November 3 critique](critique-2026-11-03.md)
 is historical: its paths and some lifecycle recommendations predate current code.
 
@@ -21,7 +21,7 @@ validation of saved sensor/mounting/coil records; upstream readings and numerica
 fitting results still need broader validation. Sensor files now use complete-file
 replacement, but the set of files is not one atomic transaction.
 R12's Windows stream-abort traceback is handled, including header writes.
-See [current architecture](architecture.md#threads-locks-and-failure-handling)
+See [current architecture](../architecture.md#threads-locks-and-failure-handling)
 and [implementation progress](next-steps.md#implementation-progress-november-17)
 for current behavior and remaining work.
 
@@ -71,11 +71,11 @@ aborted-stream traceback remains as described in R12.
 
 | Findings | Main source locations |
 |---|---|
-| R1-R4: reference and lifecycle | [Tracker](../magtrack_src/tracking/tracker.py), [Pair](../magtrack_src/tracking/pair.py), [Locator](../magtrack_src/position/locate.py) |
-| R5-R7: numerical validity and fit checks | [Calibration store](../magtrack_src/calibration/store.py), [tumble fit](../magtrack_src/calibration/tumble.py), [mounting fit](../magtrack_src/calibration/mounting.py), [position solver](../magtrack_src/position/locate.py) |
-| R8: motion assumptions | [Gyro bias](../magtrack_src/orientation/gyro_bias.py), [Madgwick](../magtrack_src/orientation/madgwick.py), [capture](../magtrack_src/tracking/reference_capture.py) |
-| R9-R11: acquisition and recording | [MMC reader](../magtrack_src/hardware/mmc_loop.py), [ICM loop](../magtrack_src/hardware/icm_loop.py), [logger](../magtrack_src/recording/data_log.py), [scoring](../magtrack_src/recording/compare.py), [plots/schema](../magtrack_src/recording/log_plot.py) |
-| R12: presentation | [Server](../magtrack_src/web/server.py), [page controls](../magtrack_src/web/page/app.js), [position controls](../magtrack_src/web/page/position_view.js), [field renderer](../magtrack_src/web/page/field_view.js) |
+| R1-R4: reference and lifecycle | [Tracker](../../magtrack_src/tracking/tracker.py), [Pair](../../magtrack_src/tracking/pair.py), [Locator](../../magtrack_src/position/locate.py) |
+| R5-R7: numerical validity and fit checks | [Calibration store](../../magtrack_src/calibration/store.py), [tumble fit](../../magtrack_src/calibration/tumble.py), [mounting fit](../../magtrack_src/calibration/mounting.py), [position solver](../../magtrack_src/position/locate.py) |
+| R8: motion assumptions | [Gyro bias](../../magtrack_src/orientation/gyro_bias.py), [Madgwick](../../magtrack_src/orientation/madgwick.py), [capture](../../magtrack_src/tracking/reference_capture.py) |
+| R9-R11: acquisition and recording | [MMC reader](../../magtrack_src/hardware/mmc_loop.py), [ICM loop](../../magtrack_src/hardware/icm_loop.py), [logger](../../magtrack_src/recording/data_log.py), [scoring](../../magtrack_src/recording/compare.py), [plots/schema](../../magtrack_src/recording/log_plot.py) |
+| R12: presentation | [Server](../../magtrack_src/web/server.py), [page controls](../../magtrack_src/web/page/app.js), [position controls](../../magtrack_src/web/page/position_view.js), [field renderer](../../magtrack_src/web/page/field_view.js) |
 
 ## P1: reference and calibration state need explicit ownership
 

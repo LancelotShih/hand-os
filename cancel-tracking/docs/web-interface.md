@@ -4,12 +4,21 @@ Serves the page, streams samples, takes button clicks. Standard library `http.se
 
 | File | Public names | Job |
 |---|---|---|
-| `server.py` | `make_server`, `local_ip`, `PAGE_FILES` | GET: page files, `/state`, `/stream` (server-sent events: samples, plus a `status` event every 50 ms), `/logs/<name>/<file>`. POST: `/capture`, `/tumble/{start,finish,cancel}`, `/calibration/{icm,mmc}/toggle`, `/calibration/reset`, `/log/{start,stop}`, `/locate/{home,point,cancel,remove,clear}`. |
+| `server.py` | `make_server`, `local_ip`, `PAGE_FILES` | Serves page assets, streaming data, saved tumbles, and recordings. Handles bench controls. |
 | `feed.py` | `Feed` | Locked buffer of the last 200 samples. Each open stream tracks its own `seq`; a new connection starts at zero and replays retained samples. |
-| `page/` | | The browser view, plain scripts with no build step. `draw.js` (helpers) → `sides.js` (one panel per sensor, from a `<template>`) → `board_view.js`, `sweep_view.js` (tumble ball), `chart.js`, `field_view.js` (the coil's field), `position_view.js` → `app.js` (stream, measurement readouts, buttons) → `info.js` (`(i)` help text). Load order is set in `index.html`. |
+| `page/` | | The browser view, plain scripts with no build step. `draw.js` (helpers) → `board_view.js`, `sweep_view.js` (tumble ball), `chart.js`, `field_view.js` (the coil's field), `position_view.js`, `fit_view.js` → `app.js` (stream, measurement readouts, buttons) → `info.js` (`(i)` help text). Load order is set in `index.html`. |
+
+## Routes
+
+| Method | Routes |
+|---|---|
+| GET | `/state`, `/stream`, `/tumble`, `/logs/<name>/<file>`, page assets |
+| POST | `/ambient/capture`, `/coil/power`, `/map/new`, `/warnings/reconnect/dismiss` |
+| POST | `/locate/{choose,point,cancel,edit,remove,clear}`, `/locate/preview/flip` |
+| POST | `/tumble/{start,finish,cancel}`, `/calibration/toggle`, `/calibration/reset`, `/log/{start,stop}` |
 
 - **Used by:** `earth_cancel.py`.
-- **Talks to:** whatever object it's given as `tracker` (a `Pair`), `Feed` and `DataLog`. It imports none of them.
+- **Talks to:** both modes give the same handler their Tracker, Locator, Feed, and DataLog.
 - **Adding a page file:** add it to `PAGE_FILES` and link it in `index.html`.
   `tests/test_server.py` checks both, and that every element id the scripts use exists.
 - **Tests:** `tests/test_server.py`.

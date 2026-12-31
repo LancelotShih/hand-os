@@ -1,6 +1,6 @@
 """Hands samples from the sensor thread to the browser tabs.
 
-Used by: hardware/icm_loop.py (push), web/server.py (since).  Uses: nothing.
+Used by: earth_cancel.py (push), web/server.py (since).  Uses: nothing.
 
 final sample structure is:
 {
@@ -19,10 +19,7 @@ final sample structure is:
     "peak_deg": 1.1,
     "calibration_on": True,
 
-    # From Pair: MMC result, or None if the MMC is off/unavailable
-    "mmc": None,
-
-    # From Pair + Locator: position result
+    # From Locator: position result
     "locate": {
         "position": [12.3, -4.5, 8.0],  # x, y, z in cm
         "from_coil_cm": 15.3,

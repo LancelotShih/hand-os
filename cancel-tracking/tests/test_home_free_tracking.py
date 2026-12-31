@@ -12,7 +12,6 @@ from magtrack_src.position.coil_model import Coil
 from magtrack_src.position.field_lookup import FieldLookup
 from magtrack_src.position.locate import Locator
 from magtrack_src.position.measurements import CoilCalibrationMeasurement
-from magtrack_src.tracking.pair import Pair
 from magtrack_src.tracking.tracker import IDENTITY, Tracker
 from tests.sim.sim_board import AMBIENT_FIELD, GYRO_BIAS, OFFSET, SimBoard, axis_quat
 
@@ -215,13 +214,12 @@ class CoilOffWorkflow(unittest.TestCase):
         loc = Locator()
         loc.frame, loc.coil, loc._lookup = frame, MODEL, FieldLookup(MODEL)
         restarted = Tracker(OFFSET, GYRO_BIAS, require_coil_off=True, map_frame=frame)
-        pair = Pair(restarted, locator=loc)
-        moved = SimBoard(pair, q=axis_quat((1, 2, -1), 105))
+        moved = SimBoard(restarted, q=axis_quat((1, 2, -1), 105), locator=loc)
         moved.pos = (5, -10, 3)  # Unknown startup location is never submitted.
-        pair.capture_ambient(True)
+        restarted.capture_reference_field(coil_off_confirmed=True)
         moved.still(0.6)
         moved.coil = MODEL
-        pair.coil_power(True)
+        restarted.set_coil_power(True)
         moved.still(0.2)
         sample = moved.samples[-1]
         self.assertLess(norm(sub(sample["coil_field"], MODEL.field(moved.pos))), 1.5)
@@ -231,11 +229,11 @@ class CoilOffWorkflow(unittest.TestCase):
         loc.choose_position(chosen, sample["reference_id"])
         moved.still(0.1)
         self.assertLess(norm(sub(moved.samples[-1]["locate"]["position"], moved.pos)), 0.5)
-        pair.sensor_lost()
+        restarted.sensor_lost()
         moved.still(0.1)
         self.assertTrue(moved.samples[-1]["locate"]["reconnect_warning"])
-        pair.dismiss_reconnect_warning()
-        self.assertFalse(pair.status()["reconnect_warning"])
+        restarted.dismiss_reconnect_warning()
+        self.assertFalse(restarted.status()["reconnect_warning"])
 
     def test_changed_corrections_require_an_explicit_new_map(self):
         tracker = Tracker(OFFSET, GYRO_BIAS, require_coil_off=True)
@@ -258,8 +256,7 @@ class CoilOffWorkflow(unittest.TestCase):
     def test_repeated_tumble_recalibration_restores_field_comparison(self):
         tracker = Tracker(fit_mounting=True, require_coil_off=True)
         locator = Locator()
-        pair = Pair(tracker, locator=locator)
-        board = SimBoard(pair)
+        board = SimBoard(tracker, locator=locator)
         fitted = {"gains": (1.0, 1.0, 1.0)}
         with patch("magtrack_src.tracking.tracker.Tumble") as tumble, \
              patch("magtrack_src.tracking.tracker.fit_tumble") as fit, \
@@ -267,10 +264,10 @@ class CoilOffWorkflow(unittest.TestCase):
             for center in (OFFSET, (OFFSET[0] + 1, *OFFSET[1:])):
                 tumble.return_value = SimpleNamespace(ready=True, points=[], quats=[])
                 fit.return_value = {**fitted, "center": center}
-                pair.tumble_start()
-                pair.tumble_finish()
+                tracker.tumble_start()
+                tracker.tumble_finish()
                 self.assertIsNone(tracker.reference_field)
-                pair.capture_ambient(True)
+                tracker.capture_reference_field(coil_off_confirmed=True, replace_empty_frame=locator.has_empty_map())
                 board.still(0.5)
                 sample = board.samples[-1]
                 self.assertIsNotNone(sample["predicted"])
@@ -285,29 +282,28 @@ class CoilOffWorkflow(unittest.TestCase):
         self.assertTrue(tracker.status()["map_needs_rebuild"])
         self.assertIsNone(sample["locate"]["position"])
         with self.assertRaises(ValueError):
-            pair.coil_power(True)
+            tracker.set_coil_power(True)
 
     def test_stale_empty_map_is_replaced_by_a_successful_ambient_capture(self):
         tracker = Tracker(OFFSET, GYRO_BIAS, require_coil_off=True)
         locator = Locator(preview=True)
-        pair = Pair(tracker, locator=locator)
-        board = SimBoard(pair)
-        pair.capture_ambient(True)
+        board = SimBoard(tracker, locator=locator)
+        tracker.capture_reference_field(coil_off_confirmed=True, replace_empty_frame=locator.has_empty_map())
         board.still(0.5)
         previous_frame = locator.frame
         self.assertIsNotNone(previous_frame)
 
-        pair.capture_ambient(True)
+        tracker.capture_reference_field(coil_off_confirmed=True, replace_empty_frame=locator.has_empty_map())
         board.still(0.5)
         self.assertEqual(locator.frame, previous_frame)
 
-        pair.toggle_calibration("icm")
-        pair.capture_ambient(True)
+        tracker.set_calibration(False)
+        tracker.capture_reference_field(coil_off_confirmed=True, replace_empty_frame=locator.has_empty_map())
         board.still(0.5)
         self.assertNotEqual(locator.frame["id"], previous_frame["id"])
         self.assertEqual(locator.frame, tracker.map_frame())
         self.assertTrue(tracker.status()["ambient_ready"])
         self.assertFalse(tracker.status()["map_needs_rebuild"])
-        pair.coil_power(True)
+        tracker.set_coil_power(True)
         self.assertTrue(tracker.status()["coil_on"])
         self.assertEqual(locator.status()["preview_polarity"], 1)

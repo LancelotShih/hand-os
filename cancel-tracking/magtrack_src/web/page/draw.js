@@ -1,5 +1,6 @@
 // Small helpers shared by the page's scripts.
 const $ = id => document.getElementById(id);
+const part = name => $("sensorpanel").querySelector("." + name);
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
 function fit(c) {

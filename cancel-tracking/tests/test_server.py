@@ -9,16 +9,15 @@ import urllib.error
 import urllib.request
 from unittest.mock import Mock, patch
 
+from earth_cancel import sensor_loop
 from magtrack_src.calibration.store import CalibrationFile
-from magtrack_src.config import I2C_RETRY_DELAY_S
+from magtrack_src.config import I2C_RETRY_DELAY_S, MAG_LATENCY_S, MMC_BLOCK_SAMPLES
 from magtrack_src.position.locate import Locator
 from magtrack_src.position.measurements import CoilCalibrationMeasurement
 from magtrack_src.recording.data_log import DataLog
 from magtrack_src.web.feed import Feed
-from magtrack_src.tracking.pair import Pair
-from magtrack_src.hardware.icm_loop import sensor_loop
-from magtrack_src.hardware.mmc_loop import MmcReader
 from magtrack_src.web.server import Handler, PAGE_FILES, make_server
+from magtrack_src.tracking.tracker import IDENTITY, Tracker
 from tests.sim.sim_board import diagnostic_tracker
 
 
@@ -27,7 +26,8 @@ class Server(unittest.TestCase):
         self.tracker, self.feed = diagnostic_tracker(), Feed()
         self.dir = tempfile.TemporaryDirectory()
         self.log = DataLog(self.dir.name)
-        self.server = make_server("127.0.0.1", 0, Pair(self.tracker), self.feed, self.log)
+        self.server = make_server("127.0.0.1", 0, self.tracker, self.feed, self.log,
+                                  locator=Locator(), setup_lock=threading.Lock(), sensor_name="ICM-20948")
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -44,14 +44,21 @@ class Server(unittest.TestCase):
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", method="POST", data=data)
         return json.load(urllib.request.urlopen(req, timeout=3))
 
-    def test_tumble_view_reads_last_attempt_for_selected_sensor(self):
+    def test_tumble_view_reads_last_attempt(self):
         store = CalibrationFile(f"{self.dir.name}/corrections.json", f"{self.dir.name}/tumble.json")
         self.tracker._store = store
-        self.assertEqual(json.loads(self.get("/tumble/icm")), {"attempt": None})
+        self.assertEqual(json.loads(self.get("/tumble")), {"attempt": None})
         store.log_tumble([(1, 2, 3)], None)
-        self.assertEqual(json.loads(self.get("/tumble/icm")),
+        self.assertEqual(json.loads(self.get("/tumble")),
                          {"attempt": {"points": [[1, 2, 3]], "result": None}})
-        self.assertEqual(json.loads(self.get("/tumble/mmc")), {"attempt": None})
+
+    def test_old_sensor_specific_routes_return_404(self):
+        with self.assertRaises(urllib.error.HTTPError) as old_tumble:
+            self.get("/tumble/icm")
+        self.assertEqual(old_tumble.exception.code, 404)
+        with self.assertRaises(urllib.error.HTTPError) as old_toggle:
+            self.post("/calibration/icm/toggle")
+        self.assertEqual(old_toggle.exception.code, 404)
 
     def test_every_page_file_is_served_and_linked(self):
         for path in PAGE_FILES:
@@ -89,12 +96,10 @@ class Server(unittest.TestCase):
             for opening, closing in ("()", "[]", "{}"):
                 self.assertEqual(text.count(opening), text.count(closing), (path, opening))
 
-    def test_both_sensors_get_the_same_panel(self):
+    def test_page_has_one_magnetometer_panel(self):
         html = self.get("/").decode()
-        self.assertEqual(html.count('<template id="side">'), 1)
-        sides = self.get("/sides.js").decode()
-        self.assertIn('icm: "ICM-20948"', sides)
-        self.assertIn('mmc: "MMC5983MA"', sides)
+        self.assertEqual(html.count('id="sensorpanel"'), 1)
+        self.assertEqual(html.count('class="usecal"'), 1)
 
     def test_only_page_files_are_served(self):
         for path in ("/config.py", "/../config.py", "/page/app.js"):
@@ -104,12 +109,71 @@ class Server(unittest.TestCase):
     def test_state(self):
         state = json.loads(self.get("/state"))
         self.assertEqual(state["capturing"], "earth")
+        self.assertEqual(state["sensor_name"], "ICM-20948")
+        self.assertNotIn("mmc", state)
         self.assertIn("orientation_quat", state)
         self.assertEqual(state["pass_ut"], 5.0)
 
+    def test_direct_pcb_controls_and_status(self):
+        tracker = Tracker(offset=(0, 0, 0), axes=IDENTITY, block_samples=MMC_BLOCK_SAMPLES)
+        locator = Locator(preview=True)
+        self.server.sensor_name = "MMC5983MA"
+        self.server.tracker = tracker
+        self.server.locator = locator
+        self.server.setup_lock = threading.Lock()
+
+        state = json.loads(self.get("/state"))
+        self.assertEqual(state["sensor_name"], "MMC5983MA")
+        self.assertNotIn("mmc", state)
+        self.assertFalse(state["finish_ready"])
+        self.assertFalse(self.post("/coil/power", {"on": True})["ok"])
+        self.assertFalse(self.post("/locate/point", {"x": 3, "y": 4, "z": 5})["ok"])
+        self.assertFalse(self.post("/ambient/capture", {"coil_off": False})["ok"])
+        self.assertTrue(self.post("/ambient/capture", {"coil_off": True})["ok"])
+        ambient = (12, 23, 34)
+
+        def acquire(start, count, field):
+            stop = threading.Event()
+            readings = iter(range(start, start + count))
+
+            def read():
+                i = next(readings)
+                if i == start + count - 1:
+                    stop.set()
+                return (0, 0, 1), (0, 0, 0), field, i / 100, i / 100
+
+            pcb = Mock()
+            pcb.read.side_effect = read
+            sensor_loop(lambda: pcb, tracker, locator, self.server.setup_lock, self.feed, self.log, stop, pcb=True)
+
+        acquire(0, 60, ambient)
+        self.assertTrue(json.loads(self.get("/state"))["ambient_ready"])
+        coil_off = self.feed.since(0)[-1]
+        self.assertEqual(coil_off["error_ut"], 0.0)
+        self.assertIsNone(coil_off["coil_field"])
+        self.assertIsNone(coil_off["locate"]["position"])
+        self.assertTrue(self.post("/coil/power", {"on": True})["ok"])
+        expected = (12, 2, 1)
+        coil_field = locator._preview_lookup.coil.field(expected)
+        measured_field = tuple(a + b for a, b in zip(ambient, coil_field))
+        acquire(60, MMC_BLOCK_SAMPLES, measured_field)
+        sample, = self.feed.since(coil_off["seq"])
+        self.assertTrue(sample["locate"]["preview"])
+        for measured, wanted in zip(sample["locate"]["position"], expected):
+            self.assertAlmostEqual(measured, wanted, delta=0.05)
+        self.assertTrue(self.post("/locate/point", {"x": 3, "y": 4, "z": 5})["ok"])
+        self.assertFalse(self.post("/locate/choose", {"x": 3, "y": 4, "z": 5, "reference_id": "stale"})["ok"])
+        self.assertTrue(self.post("/coil/power", {"on": False})["ok"])
+        self.assertTrue(self.post("/map/new")["ok"])
+        self.assertFalse(json.loads(self.get("/state"))["ambient_ready"])
+        self.assertTrue(self.post("/calibration/toggle")["ok"])
+        self.assertTrue(self.post("/tumble/start")["ok"])
+        self.assertTrue(self.post("/tumble/cancel")["ok"])
+        self.assertTrue(self.post("/calibration/reset")["ok"])
+
     def test_edit_measurement_coordinates_rejects_a_stale_selection(self):
         locator = Locator()
-        self.server.tracker.locator = locator
+        self.server.locator = locator
         point = CoilCalibrationMeasurement((1, 2, 3), (12, 22, 35), 0.5)
         locator.points.append(point)
         state = json.loads(self.get("/state"))["locate"]
@@ -129,15 +193,14 @@ class Server(unittest.TestCase):
 
     def test_calibration_switch(self):
         self.assertTrue(json.loads(self.get("/state"))["calibration_on"])
-        self.assertTrue(self.post("/calibration/icm/toggle")["ok"])
+        self.assertTrue(self.post("/calibration/toggle")["ok"])
         self.assertFalse(json.loads(self.get("/state"))["calibration_on"])
-        self.assertFalse(self.post("/calibration/mmc/toggle")["ok"])    # no MMC here
 
     def test_tumble_buttons(self):
         self.assertFalse(self.post("/tumble/finish")["ok"])
         self.assertTrue(self.post("/tumble/start")["ok"])
         self.assertTrue(json.loads(self.get("/state"))["tumbling"])
-        self.assertFalse(self.post("/calibration/icm/toggle")["ok"])
+        self.assertFalse(self.post("/calibration/toggle")["ok"])
         self.assertFalse(self.post("/tumble/finish")["ok"])      # nothing collected yet
         self.assertTrue(self.post("/tumble/cancel")["ok"])
         self.assertFalse(json.loads(self.get("/state"))["tumbling"])
@@ -266,7 +329,8 @@ class Loop(unittest.TestCase):
         tracker, feed = diagnostic_tracker(), Feed()
         with tempfile.TemporaryDirectory() as d:
             th = threading.Thread(target=sensor_loop,
-                                  args=(1, 0x68, Pair(tracker), feed, DataLog(d), stop, FakeIMU))
+                                  args=(lambda: FakeIMU(1, 0x68), tracker, Locator(), threading.Lock(), feed, DataLog(d), stop),
+                                  kwargs={"pcb": False})
             th.start()
             th.join(5)
         self.assertFalse(th.is_alive())
@@ -274,14 +338,32 @@ class Loop(unittest.TestCase):
         self.assertEqual(FakeIMU.opened, 2)
         self.assertIn("reconnected", tracker.message)
 
-    def test_both_sensor_loops_retry_after_the_configured_delay(self):
-        for loop_name in ("icm", "mmc"):
-            with self.subTest(sensor=loop_name), patch("builtins.print"):
-                stop = StopAfterWait()
-                open_sensor = Mock(side_effect=OSError("bus error"))
-                if loop_name == "icm":
-                    sensor_loop(1, 0x68, Mock(), Feed(), None, stop, open_imu=open_sensor)
-                else:
-                    MmcReader(1, 0x30, open_mmc=open_sensor).run(stop)
-                self.assertEqual(stop.waits, [I2C_RETRY_DELAY_S])
-                self.assertEqual(stop.waits, [0.5])
+    def test_retry_uses_configured_delay(self):
+        with patch("builtins.print"):
+            stop = StopAfterWait()
+            open_sensor = Mock(side_effect=OSError("bus error"))
+            sensor_loop(open_sensor, Mock(), Locator(), threading.Lock(), Feed(), Mock(), stop, pcb=False)
+        self.assertEqual(stop.waits, [I2C_RETRY_DELAY_S])
+
+    def test_legacy_read_uses_host_time_and_configured_magnetic_age(self):
+        stop = threading.Event()
+        sensor, tracker, locator, log = Mock(), Mock(), Mock(), Mock()
+        accel, gyro, field = (0, 0, 1), (0, 0, 0), (12, 23, 34)
+        def read():
+            stop.set()
+            return accel, gyro, field
+        sensor.read.side_effect = read
+        state = {"reference_id": "ref", "correction_id": "cal", "ambient_ready": True,
+                 "coil_on": True, "coil_field": field}
+        tracker.status.return_value = state
+        tracker.update.return_value = state.copy()
+        locator.update.return_value = {"position": [1, 2, 3]}
+        feed = Feed()
+        with patch("earth_cancel.time.monotonic", return_value=12.5):
+            sensor_loop(lambda: sensor, tracker, locator, threading.Lock(), feed, log, stop, pcb=False)
+        tracker.update.assert_called_once_with(accel, gyro, field, 12.5, mag_age=MAG_LATENCY_S)
+        sample, = feed.since(0)
+        self.assertEqual(sample["timestamp_ms"], 12500)
+        self.assertEqual(sample["locate"]["position"], [1, 2, 3])
+        self.assertNotIn("mmc", sample)
+        log.add.assert_called_once_with(12.5, accel, gyro, field, sample)

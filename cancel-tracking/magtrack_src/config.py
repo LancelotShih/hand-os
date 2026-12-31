@@ -16,11 +16,8 @@ CALIBRATION_DIR = DATA_DIR / "calibration"
 I2C_BUS = 1
 I2C_ADDRESS = 0x68
 I2C_RETRY_DELAY_S = 0.5    # wait after an I2C read/open error before reconnecting
-MMC_ON = False             # run the MMC5983MA beside the ICM?  Off: position uses only the ICM, and
-                           # the ICM gets the whole I2C bus.  ./earth_cancel.py --mmc turns it on for one run
 MMC_I2C_ADDRESS = 0x30
 ICM_USE_CALIBRATION = True    # start with the tumble's midpoints and corrections applied?
-MMC_USE_CALIBRATION = False   # no: SET/RESET already removes the sensor's own offset
 MMC_BANDWIDTH_HZ = 800    # shortest conversion, 0.5 ms; slower ones are quieter but smear a turn
 
 # web view
@@ -92,9 +89,5 @@ LOCATE_PREVIEW_MISMATCH_UT = 8.0
 # files
 CALIBRATION_FILE = CALIBRATION_DIR / "earth_cancel_offset.json"
 TUMBLE_LOG_FILE = CALIBRATION_DIR / "earth_cancel_tumble_log.json"   # last tumble's readings and result
-MMC_CALIBRATION_FILE = CALIBRATION_DIR / "earth_cancel_mmc_offset.json"
-MMC_TUMBLE_LOG_FILE = CALIBRATION_DIR / "earth_cancel_mmc_tumble_log.json"
-MMC_MOUNTING_FILE = CALIBRATION_DIR / "mmc_mounting.json"   # how the chip sits on the board; a fact about
-                                                 # the hardware, so Reset calibration keeps it
 COIL_FILE = CALIBRATION_DIR / "coil_cal.json"   # calibration points and the fitted coil
 LOG_DIR = DATA_DIR / "logs"   # each log gets its own folder in here, named by its start time

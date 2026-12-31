@@ -7,10 +7,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from magtrack_src.hardware.icm20600 import GYRO_CLIP_DPS, GYRO_COUNTS_PER_DPS
-from magtrack_src.hardware.icm_loop import sensor_loop
+from earth_cancel import sensor_loop
 from magtrack_src.hardware.mmc5983 import COUNTS_PER_UT
 from magtrack_src.hardware.sensor_pcb import SensorPCB
-from magtrack_src.tracking.pair import Pair
 from magtrack_src.tracking.tracker import Tracker
 
 
@@ -132,27 +131,54 @@ class PCBReading(unittest.TestCase):
         pcb.read.return_value = accel, gyro, field, 10.0, 9.996
         feed.push.side_effect = lambda _: stop.set()
 
-        sensor_loop(1, 0x69, Pair(primary, locator=locator), feed, log, stop,
-                    open_imu=lambda *_: pcb, timed_mag=True)
+        sensor_loop(lambda: pcb, primary, locator, threading.Lock(), feed, log, stop, pcb=True)
 
-        primary.update.assert_called_once_with(accel, gyro, field, 10.0, 10.0 - 9.996)
+        primary.update.assert_called_once_with(accel, gyro, field, 10.0, mag_age=10.0 - 9.996)
+        locator.configure_frame.assert_called_once_with(primary.map_frame.return_value)
+        log.add.assert_called_once_with(10.0, accel, gyro, field, feed.push.call_args.args[0])
+        self.assertNotIn("mmc", feed.push.call_args.args[0])
         self.assertEqual(locator.update.call_args.args[0]["coil_field"], field)
         self.assertEqual(feed.push.call_args.args[0]["timestamp_ms"], 10000)
         pcb.close.assert_called_once_with()
 
+    def test_pcb_reconnect_and_reference_change_during_lookup(self):
+        stop = threading.Event()
+        first, reopened = Mock(), Mock()
+        first.read.side_effect = OSError("bus error")
+        reopened.read.return_value = (0, 0, 1), (0, 0, 0), (12, 23, 34), 10.0, 9.996
+        open_pcb = Mock(side_effect=[first, reopened])
+        primary, locator, feed, log = Mock(), Mock(), Mock(), Mock()
+        reading = {"reference_id": "old", "correction_id": "correction",
+                   "ambient_ready": True, "coil_on": True, "coil_field": (12, 23, 34)}
+        primary.update.return_value = reading.copy()
+        primary.status.side_effect = [reading, {**reading, "reference_id": "new", "reconnect_warning": True}]
+        locator.update.return_value = {"position": [1, 2, 3]}
+        feed.push.side_effect = lambda _: stop.set()
+
+        with patch("earth_cancel.config.I2C_RETRY_DELAY_S", 0):
+            sensor_loop(open_pcb, primary, locator, threading.Lock(), feed, log, stop, pcb=True)
+
+        primary.sensor_lost.assert_called_once_with()
+        first.close.assert_called_once_with()
+        reopened.close.assert_called_once_with()
+        self.assertTrue(feed.connected)
+        self.assertIsNone(feed.error)
+        result = feed.push.call_args.args[0]["locate"]
+        self.assertIsNone(result["position"])
+        self.assertTrue(result["reconnect_warning"])
+
     def test_gyro_clip_count_sticks_after_motion_and_counts_once_per_sample(self):
         tracker = Tracker(bias=(1, 0, 0), gyro_clip_dps=GYRO_CLIP_DPS)
-        pair = Pair(tracker)
         accel = (0, 0, 1)
         near_limit = 32766 / GYRO_COUNTS_PER_DPS
         negative_rail = -32768 / GYRO_COUNTS_PER_DPS
-        pair.update(accel, (-near_limit, 0, 0), None, 1.0)
-        pair.update(accel, (250, 0, 0), None, 1.005)
-        self.assertEqual(pair.status()["gyro_clipped_samples"], 0)
-        pair.update(accel, (GYRO_CLIP_DPS, negative_rail, 0), None, 1.01)
-        pair.update(accel, (0, 0, negative_rail), None, 1.02)
-        pair.update(accel, (0, 0, 0), None, 1.03)
-        self.assertEqual(pair.status()["gyro_clipped_samples"], 2)
+        tracker.update(accel, (-near_limit, 0, 0), None, 1.0)
+        tracker.update(accel, (250, 0, 0), None, 1.005)
+        self.assertEqual(tracker.status()["gyro_clipped_samples"], 0)
+        tracker.update(accel, (GYRO_CLIP_DPS, negative_rail, 0), None, 1.01)
+        tracker.update(accel, (0, 0, negative_rail), None, 1.02)
+        tracker.update(accel, (0, 0, 0), None, 1.03)
+        self.assertEqual(tracker.status()["gyro_clipped_samples"], 2)
 
     def test_fast_tumble_samples_are_skipped_until_motion_settles(self):
         tracker = Tracker(tumble_max_turn_dps=90)
