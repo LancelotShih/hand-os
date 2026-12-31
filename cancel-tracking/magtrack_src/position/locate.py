@@ -80,7 +80,7 @@ class Locator:
             if self.frame and self.frame["id"] == frame["id"]:
                 return
             if self.frame and self.points:
-                raise ValueError("Start a new map before changing its saved axes.")
+                raise ValueError("Reset map axes and points before changing the saved directions.")
             self.frame = frame
             self._revision += 1
             self._last, self._choices = None, []
@@ -104,7 +104,7 @@ class Locator:
             if not self.frame or sample.get("frame_id") != self.frame["id"]:
                 return invalid("The measurement and coil model use different map axes. Measure the ambient field again.")
             if sample.get("correction_id") != self.frame["correction_id"]:
-                return invalid("Sensor corrections changed. Start a new map and record new coil measurements.")
+                return invalid("Sensor corrections changed. Reset map axes and points, then record the coil measurements again.")
             if not sample.get("reference_id"):
                 return invalid("The ambient measurement has no identifier. Measure it again.")
             if sample["reference_id"] != self._reference_id:

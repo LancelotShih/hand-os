@@ -58,14 +58,19 @@ their own modules.
 Rest the board for about a second so the tracker can estimate what the gyroscope
 reports when the board is not turning. This is its zero-rate estimate, called
 `bias` in the code.
-Saved calibration loads automatically. For new sensor corrections, follow
-[magnetometer calibration](#magnetometer-calibration). For tracking, switch the
-electromagnet off and measure the ambient field first. After that measurement,
-switch the electromagnet on manually and confirm in the page to start tracking.
+Saved calibration loads automatically. Use **Tracking setup** at the top of
+the page in this order:
+
+1. With the coil off and the board still, click **Measure ambient**.
+2. Switch the coil on, then click **Start tracking**.
+3. Open **Go to mapping** to record points at known XYZ positions.
+
+For new sensor corrections, open **Sensor calibration** and follow the
+[magnetometer calibration instructions](#magnetometer-calibration).
 After recalibration, measure the ambient field again with the coil off to
 restore the measured-versus-reference display. If corrections changed and the
 map has no measurements or fitted coil, the capture replaces its saved axes.
-If the map contains coil calibration, **Start a new map** clears those
+If the map contains coil calibration, **Reset map axes and points** under **Map settings** clears those
 measurements and axes so you can calibrate the coil again. It also lets you
 deliberately choose different axes for an empty map.
 The application neither senses nor controls the physical coil power; its
@@ -267,7 +272,7 @@ Heading is rotation around vertical; tilt describes leaning away from level.
 | Position coordinates | Map directions with origin at the measured coil center | Centimeters from the coil center to the active magnetometer |
 
 There is no required starting location. An ambient recapture recovers the
-saved directions without changing the coil origin. **Start a new map**
+saved directions without changing the coil origin. **Reset map axes and points** under **Map settings**
 clears the directions and measurements so the next successful capture can
 define a different frame.
 
@@ -396,10 +401,10 @@ and start again with slower turns, since lost heading can affect the
 orientation of later samples too.
 
 **Calculate and save corrections** requires at least 500 accepted readings
-and 20 of 26 field directions. In legacy comparison mode, an attached MMC
+and 10 of 26 field directions. In legacy comparison mode, an attached MMC
 with unknown mounting also needs enough coverage. After saving in the
 tracking app, keep the coil off, set the PCB down, and click
-**Measure ambient field with coil off** to restore the field comparison.
+**Measure ambient** to restore the field comparison.
 
 The fit works as follows:
 
@@ -468,14 +473,14 @@ orientation updates while the coil is on.
 | Operation | What actually changes |
 |---|---|
 | Startup | Loads saved corrections and map data, then waits for a coil-off ambient capture |
-| Measure ambient field with coil off | Captures a new reference, restores saved map directions, and clears position history. Replaces stale directions when the map contains no measurements or fitted coil. |
+| Measure ambient | Captures a new reference, restores saved map directions, and clears position history. Replaces stale directions when the map contains no measurements or fitted coil. |
 | Confirm coil state | Updates the software coil state. The Pi does not sense or switch coil power. |
 | Calculate and save corrections | Fits and stores the sensor corrections, invalidates the field reference, and requires another coil-off capture |
 | Apply or clear sensor corrections | Invalidates the reference. Incompatible coil maps require a new map, unless the existing map is empty. |
 | Record field at entered position | Averages absolute coil fields and rejects captures that vary too much |
 | Edit coordinates | Keeps the original field and capture spread, saves the updated XYZ while fitting, and resumes an unfinished fit on startup |
-| Delete coil calibration measurements | Clears measurements and fits while retaining the map directions |
-| Start a new map | Clears directions and coil measurements, retaining the sensor calibration |
+| Clear points | Clears measurements and fits while retaining the map directions |
+| Reset map axes and points | Clears directions and coil measurements, retaining the sensor calibration |
 
 Capture requires at least `CAPTURE_S` (0.3 s) and `CAPTURE_MIN_MAG` (20) fresh
 readings, restarting beyond 15 degrees from its starting pose. It averages in
@@ -503,8 +508,7 @@ assumed polarity until you choose the matching setting or fit a model. [Magnetic
 1. Mark the **center of the coil** as `(0, 0, 0)`. For a new tabletop map, set
    the PCB face up and square to your ruler grid and verify the
    [directions on the PCB](assets/sensor-pcb-map-axes.svg).
-2. With the coil off, hold the PCB still and click **Measure ambient field with
-   coil off**. The first successful capture establishes the map axes. Then turn
+2. With the coil off, hold the PCB still and click **Measure ambient**. The first successful capture establishes the map axes. Then turn
    the coil on and click **Start tracking**.
    PCB mode shows a position preview before you record any points. It assumes
    a 5 cm coil centered at the origin along X, with strength based on the bench

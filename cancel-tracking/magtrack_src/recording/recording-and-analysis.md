@@ -52,3 +52,14 @@ The writer, scorer and plot renderer import the shared format from `schema`.
 Importing the schema or scorer does not load the plot renderer. `DataLog.stop`
 still requests plot generation; separating that operation from recording is
 not part of this extraction. JSON/CSV keys and legacy-column support are retained.
+
+## Bench diagnostic visibility
+
+| Question | Available now | Useful additions |
+|---|---|---|
+| Which hardware and settings were in use? | PCB bus, mux, channel, and addresses at launch. Status and recording-start metadata include corrections, bias, and frame/reference/correction IDs. | Include the full endpoint, device IDs, sensor ranges and rates, mounting matrix, and software revision together in recording metadata. |
+| Was the board moving too fast or did timing slip? | Raw accelerometer and gyro, acquisition times, live gap and clip counters, reconnect warnings, and stderr I²C retries. The optional legacy comparison MMC has a sample-age column. | Timestamp clipping and reconnect events and include PCB MMC acquisition age and magnetometer-to-pose timing for each sample. |
+| Did the tumble cover the sensor's range? | Live coverage, swing, and fast-turn rejection. The last saved attempt retains the fit inputs and result, visible under **Magnetometer fit**. | Keep time-tagged attempts with accepted/rejected counts, coverage, and mounting quality for before/after comparisons. |
+| Which magnetic field was present? | Raw and corrected vectors, expected ambient vector and residual, reference age, and software coil state. | Record capture start/finish, quiet-window statistics, map-frame coil field, and commanded coil polarity. Coil current and physical power require operator notes or independent measurement. |
+| Did the modeled position match the bench? | Saved map points and live position candidates. Recordings include fitted-map XYZ, ambiguity, and history flags. | Record model parameters/revision, preview position, candidate mismatch and manual switches. Add time markers with measured XYZ, board pose, active magnetometer, and nearby steel or magnets. |
+| Was the pause in acquisition or in the browser? | Recorded sensor times and a live stream sequence/timestamp. | Capture receive intervals, sequence gaps, and render timing at the browser, alongside acquisition times. |

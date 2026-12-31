@@ -26,7 +26,7 @@ The calculation needs readings collected with the board turned through many
 orientations. This rotation procedure is called a tumble in the code. Partial turns leave
 most of the ball empty. So the tumble counts which of **26 directions** the field
 has passed through: the 6 faces, 12 edges and 8 corners of a cube around the chip
-(a 3×3×3 grid minus its centre). **Calculate and save corrections** unlocks at 20 of 26
+(a 3×3×3 grid minus its centre). **Calculate and save corrections** unlocks at 10 of 26
 (`TUMBLE_MIN_COVERAGE`). Counting only starts once every axis has swung at least
 20 µT either way, because noise on a still board looks like it points everywhere.
 The page's tumble ball shows the same 26 rings.
@@ -64,6 +64,19 @@ handedness, then fine-tunes the best layout to include the tilt.
   tumble, so orientation-estimation errors affect the result (`docs/critique-2026-11-03.md`, point 6).
 - **Only applied to the MMC.** The current tumble still computes this diagnostic
   for the ICM when the MMC is disabled.
+
+## Inspecting the fit
+
+Under the sensor's **Magnetometer fit** panel, click **Load last tumble**.
+Drag the 3D plot or focus it and use the arrow keys to rotate. The raw
+readings and fitted ellipsoid appear in orange with a solid outline. The
+corrected readings and sphere appear in green with a dashed outline.
+Both share the same axes, origin and scale. Use the selector to isolate
+either set. The colored squares mark the fitted centers.
+The correction is `corrected[i] = (raw[i] - center[i]) * gain[i]`.
+A failed fit still shows the saved input samples when available.
+The plots show the last saved attempt and refresh on request. The samples do
+not travel in the live stream.
 
 ## Which results are applied and saved
 

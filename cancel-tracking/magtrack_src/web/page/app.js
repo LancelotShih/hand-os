@@ -22,8 +22,14 @@ $("coilon").onclick = () => {
     : "Switch the electromagnet OFF manually, then confirm to pause tracking.";
   if (confirm(prompt)) post("/coil/power", {on});
 };
-$("newmap").onclick = () => {
-  if (confirm("Delete the coil measurements/model and start new map directions? Sensor corrections and recordings are kept. Measure the coil-off ambient field afterward.")) post("/map/new");
+$("mapjumpto").onclick = () => $("mappingheading").focus();
+$("mapoptions").onclick = () => {
+  const settings = $("mapsettings");
+  settings.open = true;
+  settings.querySelector("summary").focus();
+};
+$("resetmapaxes").onclick = () => {
+  if (confirm("Reset the map axes and delete its recorded points? Sensor calibration is kept.")) post("/map/new");
 };
 $("dismissreconnect").onclick = () => post("/warnings/reconnect/dismiss");
 $("tumble").onclick = () => post("/tumble/start");
@@ -160,9 +166,27 @@ function showResult(side, r, applied) {
   });
 }
 
+function showSetup(s) {
+  const measuring = s.capturing === "earth";
+  const current = !s.ambient_ready ? "ambientstep" : !s.coil_on ? "trackingstep" : "mappingstep";
+  for (const id of ["ambientstep", "trackingstep", "mappingstep"]) {
+    const step = $(id);
+    if (id === current) step.setAttribute("aria-current", "step");
+    else step.removeAttribute("aria-current");
+  }
+  $("capture").disabled = measuring || s.tumbling;
+  $("capture").textContent = measuring ? "Measuring…" : "Measure ambient";
+  $("capture").classList.toggle("primary", current === "ambientstep");
+  $("coilon").disabled = !s.ambient_ready || measuring || s.tumbling;
+  $("coilon").textContent = s.coil_on ? "Pause tracking" : "Start tracking";
+  $("coilon").classList.toggle("primary", current === "trackingstep");
+  $("mapjumpto").disabled = !s.locate;
+  $("mapjumpto").classList.toggle("primary", current === "mappingstep");
+  $("mapblock").hidden = !(s.map_needs_rebuild && s.earth && !measuring);
+}
+
 function showShared() {
   const s = state, l = latest;
-  $("capture").disabled = s.tumbling;
   $("tumble").disabled = s.tumbling;
   $("tumblecard").style.display = s.tumbling ? "block" : "none";
   $("tumblefinish").disabled = !s.finish_ready;
@@ -210,18 +234,7 @@ es.addEventListener("status", e => {
   state = JSON.parse(e.data);
   orientationQuat = state.orientation_quat;
   showShared();
-  if (state.map_needs_rebuild && state.earth) {
-    $("startupstatus").textContent = "Field comparison is ready. Start a new map to resume position tracking.";
-  } else {
-    $("startupstatus").textContent = !state.ambient_ready
-      ? "1. Switch the coil OFF. Calibrate magnetometers if needed, then measure the ambient field."
-      : !state.coil_on ? "2. Switch the electromagnet ON manually, then click Start tracking to confirm and begin."
-      : "Tracking is active by your confirmation; coil power is not sensed or controlled by this app.";
-  }
-  $("coilon").disabled = !state.ambient_ready;
-  $("coilon").textContent = state.coil_on
-    ? "Pause tracking (after switching the coil off)"
-    : "Start tracking (after switching the coil on)";
+  showSetup(state);
   $("reconnectwarning").hidden = !state.reconnect_warning;
   positionState(state);
   SIDES.forEach(showSideState);

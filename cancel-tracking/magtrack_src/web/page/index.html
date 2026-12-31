@@ -8,17 +8,48 @@
 </head>
 <body>
 <main>
-  <header>
-    <h1>Magnetic field and position tracking</h1><span class="sp"></span>
-    <span id="logstat"></span><a id="loglink" target="_blank"></a>
-    <button id="log">Start recording</button><button class="info" data-info="recordMeasurements"></button>
-    <button id="capture">Measure ambient field with coil off</button><button class="info" data-info="measureReferenceField"></button>
-    <button id="coilon">Start tracking (after switching the coil on)</button>
-    <button id="newmap">Start a new map</button>
-    <button id="tumble">Calibrate magnetometers</button><button class="info" data-info="calibrateMagnetometers"></button>
-    <button id="reset">Clear sensor calibration</button><button class="info" data-info="clearSensorCalibration"></button>
+  <header class="page-header">
+    <h1>Magnetic tracker</h1>
+    <div class="recording-controls">
+      <span id="logstat" role="status"></span><a id="loglink" target="_blank"></a>
+      <button id="log">Start recording</button><button class="info" data-info="recordMeasurements"></button>
+    </div>
   </header>
-  <p id="startupstatus" role="status"></p><p id="requeststatus" role="alert"></p>
+  <section class="card setup" aria-labelledby="setupheading">
+    <h2 id="setupheading">Tracking setup</h2>
+    <ol class="setup-steps" role="list">
+      <li id="ambientstep" aria-current="step">
+        <h3>Measure ambient</h3>
+        <p>Coil off, board still.</p>
+        <div class="step-actions">
+          <button id="capture" class="primary">Measure ambient</button>
+          <button class="info" data-info="measureReferenceField"></button>
+        </div>
+      </li>
+      <li id="trackingstep">
+        <h3>Start tracking</h3>
+        <p>Switch the coil on.</p>
+        <div class="step-actions"><button id="coilon" disabled>Start tracking</button></div>
+      </li>
+      <li id="mappingstep">
+        <h3>Record map points</h3>
+        <p>Hold still at measured XYZ locations.</p>
+        <div class="step-actions"><button id="mapjumpto" disabled>Go to mapping</button></div>
+      </li>
+    </ol>
+    <div id="mapblock" class="setup-notice" hidden>
+      <span>The saved coil map uses older sensor corrections.</span>
+      <button id="mapoptions" type="button">Open map settings</button>
+    </div>
+    <details id="sensoroptions" class="setup-options">
+      <summary>Sensor calibration</summary>
+      <div class="option-actions">
+        <button id="tumble">Calibrate magnetometers</button><button class="info" data-info="calibrateMagnetometers"></button>
+        <button id="reset">Clear sensor calibration</button><button class="info" data-info="clearSensorCalibration"></button>
+      </div>
+    </details>
+  </section>
+  <p id="requeststatus" role="alert"></p>
   <div id="historywarning" class="warning" role="alert" hidden></div>
   <div id="reconnectwarning" class="warning" role="alert" hidden>
     Sensor reconnected. Continuing the last estimate. Turning during the gap was not measured.
@@ -31,57 +62,35 @@
     <button class="primary" id="tumblefinish">Calculate and save corrections</button>
     <button id="tumblecancel">Cancel calibration</button>
   </div>
-  <div class="card shared">
-    <div class="legend">
-      <span><i style="background:var(--pred)"></i>captured ambient field</span>
-      <span><i style="background:var(--meas)"></i>measured field</span>
-      <span><i style="background:var(--ink)"></i>difference between fields</span>
-      <span>Drag to rotate, scroll to zoom <button class="info" data-info="magneticFieldView"></button></span>
-      <button id="tips">Zoom to field arrow tips</button>
-      <button id="resetview">Reset view</button>
-    </div>
-    <dl>
-      <dt>Board rotation since reference measurement <button class="info" data-info="boardRotationSinceReference"></button></dt><dd id="turn">&ndash;</dd>
-      <dt>Board orientation: yaw / pitch / roll <button class="info" data-info="boardOrientation"></button></dt><dd id="ypr">&ndash;</dd>
-      <dt>Gyroscope zero-rate estimate, x / y / z (&deg;/s) <button class="info" data-info="gyroscopeZeroRate"></button></dt><dd id="bias">&ndash;</dd>
-      <dt>Long pauses between tracker updates <button class="info" data-info="pausesBetweenReadings"></button></dt><dd id="gaps">&ndash;</dd>
-    </dl>
-    <p id="gyroclip" role="status" hidden></p>
-  </div>
   <div class="card" id="poscard">
-    <h2>Estimated sensor position</h2> <span class="hint">Centimeters from the electromagnet center. No starting sensor position is required.</span>
+    <h2>Sensor position</h2>
+    <p class="section-note">XYZ in cm from the coil center.</p>
     <div class="posgrid">
       <div>
-        <div class="position-canvas-wrap">
-          <canvas id="posview"></canvas>
-          <div id="positionambiguity" class="position-ambiguity" role="status" aria-live="polite" hidden>
-            <span class="position-ambiguity-icon" aria-hidden="true">!</span>
-            <span id="positionambiguitytext"></span>
-          </div>
-        </div>
+        <canvas id="posview"></canvas>
         <div class="legend">
-          <span><i style="background:var(--meas)"></i>coil field estimated from the reading</span>
-          <span><i style="background:linear-gradient(90deg,hsl(220 90% 55%),hsl(0 90% 55%))"></i>model field arrows: blue weaker, red stronger</span>
-          <label><input id="posfieldtoggle" type="checkbox" checked> Show model field</label>
-          <label><input id="posgridtoggle" type="checkbox"> Show XY grid (1 cm; labels every 5 cm)</label>
-          <span>Coil field model <button class="info" data-info="estimatedAndModelledCoilFields"></button></span>
-          <span>Drag to rotate, scroll to zoom <button class="info" data-info="positionView"></button></span>
-          <select id="posfield" aria-label="Model field drawing style">
-            <option value="arrows">Field arrows</option>
-            <option value="lines">Field lines</option>
-          </select>
-          <button id="posreset">Reset view</button>
+          <span><i style="background:var(--meas)"></i>Measured coil field</span>
+          <span><i style="background:linear-gradient(90deg,hsl(220 90% 55%),hsl(0 90% 55%))"></i>Model strength <button class="info" data-info="estimatedAndModelledCoilFields"></button></span>
+          <label><input id="posfieldtoggle" type="checkbox" checked> Model field</label>
+          <label><input id="posgridtoggle" type="checkbox"> XY grid</label>
+          <span><button id="posreset">Reset view</button><button class="info" data-info="positionView"></button></span>
         </div>
-        <p>The 50 × 40 × 20 mm coil body is drawn at half scale, centered at (0,0,0). <span style="color:#dc5454">North</span> / <span style="color:#4a88e4">South</span> show fitted polarity.</p>
-        <div class="calentry" id="displayaxes"><strong>Displayed axes:</strong>
-          <label>x <select id="displayx" aria-label="Displayed x axis"></select></label>
-          <label>y <select id="displayy" aria-label="Displayed y axis"></select></label>
-          <label>z <select id="displayz" aria-label="Displayed z axis"></select></label>
-          <button id="axesreset">Reset displayed axes</button>
-        </div>
-        <p class="hint">Swap or reverse the view and position readout here. Calibration entries still use the saved sensor axes. Display settings do not change calibration.</p>
+        <details class="view-options">
+          <summary>View settings</summary>
+          <div class="calentry" id="displayaxes">
+            <label>Model field <select id="posfield">
+              <option value="arrows">Arrows</option>
+              <option value="lines">Lines</option>
+            </select></label>
+            <label>X <select id="displayx" aria-label="Displayed x axis"></select></label>
+            <label>Y <select id="displayy" aria-label="Displayed y axis"></select></label>
+            <label>Z <select id="displayz" aria-label="Displayed z axis"></select></label>
+            <button id="axesreset">Reset displayed axes</button>
+          </div>
+          <p class="hint">Calibration entries use the saved map axes.</p>
+        </details>
       </div>
-      <div>
+      <div class="position-data">
         <div id="positionpreview" class="hint" hidden>
           <strong>Approximate position preview</strong>
           <button id="flippolarity" type="button">Flip preview polarity</button>
@@ -92,9 +101,15 @@
           <dt>Estimated movement per 1 &micro;T field change <button class="info" data-info="positionChangePerFieldChange"></button></dt><dd id="posprec">&ndash;</dd>
           <dt>Estimated coil field strength <button class="info" data-info="estimatedCoilFieldStrength"></button></dt><dd id="poscoilfield">&ndash;</dd>
         </dl>
-        <div id="positionchoices" aria-label="Matching positions"></div>
-        <h3>Coil model calibration measurements <button class="info" data-info="coilCalibrationMeasurements"></button></h3>
-        <p class="hint">Hold the sensor at a position whose coordinates you measured from the coil center. Enter coordinates in the hardware axes saved at the first coil-off measurement, then record the field with the coil ON. The board may turn; orientation correction accounts for that.</p>
+        <div class="position-solutions">
+          <div id="positionambiguity" class="position-ambiguity" role="status" hidden>
+            <span aria-hidden="true">⇄</span>
+            <span id="positionambiguitytext"></span>
+          </div>
+          <div id="positionchoices" role="group" aria-label="Matching positions"></div>
+        </div>
+        <h3 id="mappingheading" tabindex="-1">Map points <button class="info" data-info="coilCalibrationMeasurements"></button></h3>
+        <p class="hint">Measure from the coil center to the active magnetometer. Hold the PCB still and record each point with the coil on.</p>
         <details class="mapguide">
           <summary>PCB placement and coil polarity guide</summary>
           <img src="assets/coil-bench-placement.svg" alt="Overhead bench layout with the PCB beyond a coil end and the origin at the coil center">
@@ -126,9 +141,32 @@
           <tbody id="calrows"></tbody>
         </table></div>
         <p class="hint" id="coilsummary"></p>
-        <button id="calclear">Delete coil calibration measurements</button>
+        <details id="mapsettings" class="view-options">
+          <summary>Map settings</summary>
+          <div class="option-actions">
+            <button id="calclear">Clear points</button>
+            <button id="resetmapaxes">Reset map axes and points</button>
+          </div>
+        </details>
       </div>
     </div>
+  </div>
+  <div class="card shared">
+    <div class="legend">
+      <span><i style="background:var(--pred)"></i>captured ambient field</span>
+      <span><i style="background:var(--meas)"></i>measured field</span>
+      <span><i style="background:var(--ink)"></i>difference between fields</span>
+      <span>Drag to rotate, scroll to zoom <button class="info" data-info="magneticFieldView"></button></span>
+      <button id="tips">Zoom to field arrow tips</button>
+      <button id="resetview">Reset view</button>
+    </div>
+    <dl>
+      <dt>Turn since reference <button class="info" data-info="boardRotationSinceReference"></button></dt><dd id="turn">&ndash;</dd>
+      <dt>Yaw / pitch / roll <button class="info" data-info="boardOrientation"></button></dt><dd id="ypr">&ndash;</dd>
+      <dt>Gyro bias XYZ (&deg;/s) <button class="info" data-info="gyroscopeZeroRate"></button></dt><dd id="bias">&ndash;</dd>
+      <dt>Tracking gaps <button class="info" data-info="pausesBetweenReadings"></button></dt><dd id="gaps">&ndash;</dd>
+    </dl>
+    <p id="gyroclip" role="status" hidden></p>
   </div>
   <div id="sides"></div>
 </main>
@@ -155,6 +193,12 @@
         <tbody class="resultrows"></tbody>
       </table></div>
     </div>
+    <details class="card fitplot">
+      <summary>Magnetometer fit</summary>
+      <button type="button" class="loadfit">Load last tumble</button>
+      <p class="fitstatus hint" role="status"></p>
+      <div class="fitplots"></div>
+    </details>
     <div class="card viewcard">
       <canvas class="view"></canvas>
       <div class="readoutlabel">Difference between measured and reference fields <button class="info" data-info="differenceBetweenFields"></button></div>
@@ -191,6 +235,7 @@
 <script src="field_view.js"></script>
 <script src="display_axes.js"></script>
 <script src="position_view.js"></script>
+<script src="fit_view.js"></script>
 <script src="app.js"></script>
 <script src="info.js"></script>
 </body>

@@ -78,6 +78,13 @@ class CalibrationFile:
         for path in (self.path, self.tumble_log_path):
             path.unlink(missing_ok=True)
 
+    def last_tumble(self):
+        """Read the last completed attempt, including attempts without a fit."""
+        try:
+            return read_json_object(self.tumble_log_path)
+        except FileNotFoundError:
+            return None
+
     def log_tumble(self, points, result):
         """Replace the last attempt log; ``result`` is ``None`` if it failed."""
         write_json_atomic(self.tumble_log_path,

@@ -9,6 +9,7 @@ import urllib.error
 import urllib.request
 from unittest.mock import Mock, patch
 
+from magtrack_src.calibration.store import CalibrationFile
 from magtrack_src.config import I2C_RETRY_DELAY_S
 from magtrack_src.position.locate import Locator
 from magtrack_src.position.measurements import CoilCalibrationMeasurement
@@ -42,6 +43,15 @@ class Server(unittest.TestCase):
         data = json.dumps(body).encode() if body is not None else b""
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", method="POST", data=data)
         return json.load(urllib.request.urlopen(req, timeout=3))
+
+    def test_tumble_view_reads_last_attempt_for_selected_sensor(self):
+        store = CalibrationFile(f"{self.dir.name}/corrections.json", f"{self.dir.name}/tumble.json")
+        self.tracker._store = store
+        self.assertEqual(json.loads(self.get("/tumble/icm")), {"attempt": None})
+        store.log_tumble([(1, 2, 3)], None)
+        self.assertEqual(json.loads(self.get("/tumble/icm")),
+                         {"attempt": {"points": [[1, 2, 3]], "result": None}})
+        self.assertEqual(json.loads(self.get("/tumble/mmc")), {"attempt": None})
 
     def test_every_page_file_is_served_and_linked(self):
         for path in PAGE_FILES:

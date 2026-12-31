@@ -134,11 +134,9 @@ function positionSample(sample) {
   const ambiguityText = $("positionambiguitytext");
   const possible = loc && (loc.alternatives || loc.candidates) || [];
   badge.hidden = !(loc && loc.ambiguous);
-  ambiguityText.textContent = loc && loc.ambiguous
-    ? loc.position
-      ? "AMBIGUOUS — prior position used (" + (possible.length + 1) + " candidates)"
-      : "AMBIGUOUS — choose among " + possible.length + " candidates"
-    : "";
+  const count = possible.length + Number(!!loc?.position);
+  const description = loc?.ambiguous ? "Ambiguous position (" + count + " matches)" : "";
+  if (ambiguityText.textContent !== description) ambiguityText.textContent = description;
   badge.title = (loc && (loc.warning || loc.why) || "")
     + " Red question marks show other sampled matching positions; the set may not be exhaustive.";
   if (loc && loc.position) posTrail.push({t: now, p: loc.position});

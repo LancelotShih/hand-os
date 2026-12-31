@@ -228,7 +228,7 @@ class Tracker:
                 # Compare fields in the new capture's axes while keeping the
                 # old coil model and its incompatible corrections out of use.
                 self._set_reference(q, corrected)
-                self.message = "Sensor corrections changed. Field comparison is ready. Start a new map to resume position tracking."
+                self.message = "Sensor corrections changed. Field comparison is ready. Reset map axes and points to resume position tracking."
                 self._reconnect_warning = False
                 return
             board_to_map = align_vectors(self._gravity, corrected, self._map_frame["gravity"],
@@ -312,6 +312,9 @@ class Tracker:
             self.use_calibration = on
             self._invalidate_ambient()
             self.message = None
+
+    def last_tumble(self):
+        return self._store.last_tumble() if self._store is not None else None
 
     def tumble_start(self):
         with self._calibration_commit_lock, self._lock:

@@ -26,6 +26,7 @@ PAGE_FILES = {
     "/field_view.js": (PAGE_DIR / "field_view.js", "text/javascript; charset=utf-8"),
     "/display_axes.js": (PAGE_DIR / "display_axes.js", "text/javascript; charset=utf-8"),
     "/position_view.js": (PAGE_DIR / "position_view.js", "text/javascript; charset=utf-8"),
+    "/fit_view.js": (PAGE_DIR / "fit_view.js", "text/javascript; charset=utf-8"),
     "/app.js": (PAGE_DIR / "app.js", "text/javascript; charset=utf-8"),
     "/info.js": (PAGE_DIR / "info.js", "text/javascript; charset=utf-8"),
 }
@@ -57,6 +58,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send(path.read_bytes(), ctype)
         elif self.path == "/state":
             self._send(json.dumps(self._state()).encode(), "application/json")
+        elif self.path in ("/tumble/icm", "/tumble/mmc"):
+            sensor = self.path.rsplit("/", 1)[1]
+            try:
+                data = json.dumps({"attempt": self.server.tracker.last_tumble(sensor)}, allow_nan=False)
+            except (OSError, ValueError) as e:
+                data = json.dumps({"error": f"Could not read the saved tumble: {e}"})
+            self._send(data.encode(), "application/json")
         elif self.path == "/stream":
             self._stream()
         elif LOG_PATH.fullmatch(self.path):

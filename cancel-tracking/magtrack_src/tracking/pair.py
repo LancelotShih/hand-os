@@ -123,6 +123,10 @@ class Pair:
         if self.locator is not None:
             self.locator.forget_position()
 
+    def last_tumble(self, sensor):
+        tracker = self.icm if sensor == "icm" else self.mmc
+        return tracker.last_tumble() if tracker is not None else None
+
     def tumble_start(self):
         if self.locator is not None:
             self.locator.forget_position()
