@@ -15,11 +15,12 @@ from collections import deque
 
 from magtrack_src.tracking.reference_capture import ReferenceCapture
 from magtrack_src.calibration.mounting import fit_axes
-from magtrack_src.config import BLOCK_SAMPLES, HISTORY_S, MAG_LATENCY_S, MAX_GAP_S, RATE_WINDOW_S
+from magtrack_src.config import (AHRS_BETA, BLOCK_SAMPLES, HISTORY_S, MAG_LATENCY_S, MAX_GAP_S,
+                                 RATE_WINDOW_S, TUMBLE_MOTION_SETTLE_S)
 from magtrack_src.geometry.vectors import (angle_deg, mat_vec, norm, quat_angle_deg, quat_between, quat_conj,
                       quat_from_gravity, quat_mul, quat_norm, quat_rotate, quat_to_euler, sub)
 from magtrack_src.orientation.gyro_bias import GyroRest
-from magtrack_src.orientation.madgwick import madgwick_step
+from magtrack_src.orientation.madgwick import AdaptiveTiltGain, madgwick_step
 from magtrack_src.orientation.map_frame import align_vectors, validate_frame
 from magtrack_src.calibration.tumble import Tumble, fit_tumble
 
@@ -31,7 +32,8 @@ NO_GAINS = (1.0, 1.0, 1.0)
 class Tracker:
     def __init__(self, offset=None, bias=(0.0, 0.0, 0.0), store=None, gains=(1.0, 1.0, 1.0),
                  axes=None, fit_mounting=False, block_samples=BLOCK_SAMPLES,
-                 use_calibration=True, require_coil_off=True, map_frame=None, gyro_clip_dps=None):
+                 use_calibration=True, require_coil_off=True, map_frame=None, gyro_clip_dps=None, adaptive_tilt=False,
+                 tumble_max_turn_dps=None):
         self._lock = threading.Lock()
         # Controls take this before _lock. Fitting and sensor updates never hold
         # it; applying/saving a result and clearing it must happen in order.
@@ -55,12 +57,16 @@ class Tracker:
         self._rate_count = 0
         self._store = store                       # CalibrationFile, or None to save nothing
         self._q = None
+        self._tilt_gain = AdaptiveTiltGain() if adaptive_tilt else None
         self._retilt = False                      # True after a reconnect: take tilt fresh, keep heading
         self._last_t = None
         self._q_ref = None
         self._t_ref = None
         self._hist = deque()
         self._tumble = None                       # Tumble while tumbling
+        self._tumble_max_turn_dps = tumble_max_turn_dps
+        self._tumble_ignore_until = -math.inf
+        self._tumble_rejected_points = 0
         self.tumble_result = None
         self._require_coil_off = require_coil_off
         self._map_frame = validate_frame(map_frame) if map_frame is not None else None
@@ -111,14 +117,25 @@ class Tracker:
             if dt > MAX_GAP_S:
                 self.gaps += 1
                 dt = 0.0
+            unbiased_gyro = sub(gyro, self.bias)
+            beta = AHRS_BETA
+            if self._tilt_gain is not None:
+                beta = self._tilt_gain.update(self._q, unbiased_gyro, accel, dt)
             if dt > 0.0:
-                g = [math.radians(gyro[i] - self.bias[i]) for i in range(3)]
-                self._q = madgwick_step(self._q, *g, *accel, dt)
+                g = [math.radians(rate) for rate in unbiased_gyro]
+                self._q = madgwick_step(self._q, *g, *accel, dt, beta=beta)
             self._hist.append((now, self._q))
             while self._hist[0][0] < now - HISTORY_S:
                 self._hist.popleft()
-            if raw is not None and self._tumble is not None:
-                self._tumble.add(raw, self._q_at(now - mag_age))
+            if self._tumble is not None:
+                if self._tumble_max_turn_dps is not None and norm(unbiased_gyro) > self._tumble_max_turn_dps:
+                    self._tumble_ignore_until = now + TUMBLE_MOTION_SETTLE_S
+                if raw is not None:
+                    measured_at = now - mag_age
+                    if measured_at < self._tumble_ignore_until:
+                        self._tumble_rejected_points += 1
+                    else:
+                        self._tumble.add(raw, self._q_at(measured_at))
 
             bias = self._rest.add(gyro, now)
             if bias is not None:
@@ -299,6 +316,8 @@ class Tracker:
             if self._require_coil_off:
                 self._invalidate_ambient()
             self._tumble = Tumble()
+            self._tumble_ignore_until = -math.inf
+            self._tumble_rejected_points = 0
             self.tumble_result = None
             self.message = None
 
@@ -431,6 +450,9 @@ class Tracker:
                 "capture_s": round(self._last_t - c.start, 1)
                              if c and c.start is not None else 0.0,
                 "tumbling": self._tumble is not None,
+                "tumble_motion_rejected": self._tumble is not None and self._last_t is not None
+                                          and self._last_t < self._tumble_ignore_until,
+                "tumble_rejected_points": self._tumble_rejected_points if self._tumble else 0,
                 "tumble_points": len(self._tumble.points) if self._tumble else 0,
                 "tumble_coverage": round(self._tumble.coverage, 3) if self._tumble else 0.0,
                 "tumble_ready": self._tumble.ready if self._tumble else False,

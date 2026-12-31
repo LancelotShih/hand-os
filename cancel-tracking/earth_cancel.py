@@ -93,7 +93,8 @@ def main(argv=None):
                            block_samples=config.MMC_BLOCK_SAMPLES if args.pcb else config.BLOCK_SAMPLES,
                            use_calibration=config.ICM_USE_CALIBRATION,
                            require_coil_off=True, map_frame=locator.frame,
-                           gyro_clip_dps=GYRO_CLIP_DPS if args.pcb else None),
+                           gyro_clip_dps=GYRO_CLIP_DPS if args.pcb else None, adaptive_tilt=args.pcb,
+                           tumble_max_turn_dps=config.TUMBLE_PCB_MAX_TURN_DPS if args.pcb else None),
                    locator=locator, sensor_name="MMC5983MA" if args.pcb else "ICM-20948")
     tracker.icm.message = " ".join(message for message in
                                    (store.load_error, store.mounting_load_error) if message) or None

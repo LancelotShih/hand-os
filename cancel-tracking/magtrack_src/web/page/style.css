@@ -52,6 +52,7 @@ dt { color:var(--dim); overflow-wrap:anywhere; } dd { margin:0; text-align:right
 #tumblecard p, .tumble p { margin:6px 0; }
 .sweep { aspect-ratio:1; max-width:420px; margin:8px auto; cursor:grab; touch-action:none; }
 .sweep:active { cursor:grabbing; }
+.tumblemotion { color:var(--bad); font-weight:600; }
 .meter { height:10px; border-radius:5px; background:var(--line); overflow:hidden; }
 .tumblebar { height:100%; width:0; background:var(--trace); }
 .tumblebar.ok { background:var(--good); }

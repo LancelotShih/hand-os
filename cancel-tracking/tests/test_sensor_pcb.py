@@ -153,3 +153,21 @@ class PCBReading(unittest.TestCase):
         pair.update(accel, (0, 0, negative_rail), None, 1.02)
         pair.update(accel, (0, 0, 0), None, 1.03)
         self.assertEqual(pair.status()["gyro_clipped_samples"], 2)
+
+    def test_fast_tumble_samples_are_skipped_until_motion_settles(self):
+        tracker = Tracker(tumble_max_turn_dps=90)
+        tracker.tumble_start()
+        accel, field = (0, 0, 1), (12, 22, 35)
+        tracker.update(accel, (0, 0, 0), field, 1.0, mag_age=0)
+        tracker.update(accel, (65, 65, 0), field, 1.01, mag_age=0)
+        tracker.update(accel, (0, 0, 0), field, 1.05, mag_age=0)
+        status = tracker.status()
+        self.assertTrue(status["tumble_motion_rejected"])
+        self.assertEqual(status["tumble_points"], 1)
+        self.assertEqual(status["tumble_rejected_points"], 2)
+
+        tracker.update(accel, (0, 0, 0), field, 1.12, mag_age=0)
+        status = tracker.status()
+        self.assertFalse(status["tumble_motion_rejected"])
+        self.assertEqual(status["tumble_points"], 2)
+        self.assertEqual(status["tumble_rejected_points"], 2)

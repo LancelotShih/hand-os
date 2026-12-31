@@ -5,8 +5,49 @@ Used by: tracking/tracker.py.  Uses: geometry, config.
 
 import math
 
-from magtrack_src.config import AHRS_BETA
-from magtrack_src.geometry.vectors import quat_norm
+from magtrack_src.config import (
+    AHRS_BETA, TILT_ACCEL_TOLERANCE_G, TILT_FAST_TURN_DPS, TILT_MOVING_ERROR_DEG,
+    TILT_RECOVERY_BETA, TILT_RECOVERY_MIN_ERROR_DEG, TILT_REST_ACCEL_CHANGE_G,
+    TILT_REST_S, TILT_REST_TURN_DPS,
+)
+from magtrack_src.geometry.vectors import dot, norm, quat_conj, quat_norm, quat_rotate, sub
+
+
+class AdaptiveTiltGain:
+    """Reject motion-induced acceleration and recover tilt once gravity is stable."""
+
+    def __init__(self):
+        self._rest_accel = None
+        self._rest_time = 0.0
+
+    def update(self, q, gyro_dps, accel, dt):
+        accel_size = norm(accel)
+        gyro_speed = norm(gyro_dps)
+        gravity_sized = abs(accel_size - 1.0) <= TILT_ACCEL_TOLERANCE_G
+        if not gravity_sized or gyro_speed > TILT_REST_TURN_DPS or dt <= 0.0:
+            self._rest_accel = None
+            self._rest_time = 0.0
+        elif self._rest_accel is None or norm(sub(accel, self._rest_accel)) > TILT_REST_ACCEL_CHANGE_G:
+            self._rest_accel = tuple(accel)
+            self._rest_time = 0.0
+        else:
+            self._rest_time += dt
+
+        if not gravity_sized or gyro_speed > TILT_FAST_TURN_DPS:
+            return 0.0
+
+        predicted_up = quat_rotate(quat_conj(q), (0.0, 0.0, 1.0))
+        agreement = dot(predicted_up, accel) / accel_size
+        if self._rest_time >= TILT_REST_S:
+            if agreement < _RECOVERY_COS:
+                return TILT_RECOVERY_BETA
+        elif agreement < _MOVING_COS:
+            return 0.0
+        return AHRS_BETA
+
+
+_RECOVERY_COS = math.cos(math.radians(TILT_RECOVERY_MIN_ERROR_DEG))
+_MOVING_COS = math.cos(math.radians(TILT_MOVING_ERROR_DEG))
 
 
 def madgwick_step(q, gx, gy, gz, ax, ay, az, dt, beta=AHRS_BETA):
@@ -17,7 +58,7 @@ def madgwick_step(q, gx, gy, gz, ax, ay, az, dt, beta=AHRS_BETA):
     qDot3 = 0.5 * (q0 * gy - q1 * gz + q3 * gx)
     qDot4 = 0.5 * (q0 * gz + q1 * gy - q2 * gx)
 
-    if not (ax == 0.0 and ay == 0.0 and az == 0.0):
+    if beta and not (ax == 0.0 and ay == 0.0 and az == 0.0):
         recip = 1.0 / math.sqrt(ax * ax + ay * ay + az * az)
         ax *= recip; ay *= recip; az *= recip
 

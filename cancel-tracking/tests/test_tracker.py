@@ -3,7 +3,8 @@ import unittest
 from unittest.mock import patch
 
 from magtrack_src.config import PASS_UT
-from magtrack_src.geometry.vectors import add, norm, quat_conj, quat_rotate, sub
+from magtrack_src.geometry.vectors import add, norm, quat_angle_deg, quat_conj, quat_rotate, sub
+from magtrack_src.tracking.tracker import Tracker
 from tests.sim.sim_board import AMBIENT_FIELD, GYRO_BIAS, OFFSET, SimBoard, axis_quat
 from tests.sim.sim_board import diagnostic_tracker
 
@@ -159,3 +160,25 @@ class SensorLoss(unittest.TestCase):
         self.assertEqual(self.tracker.status()["capturing"], "earth")
         self.board.still(1.0)
         self.assertIsNone(self.tracker.status()["capturing"])
+
+
+class AdaptiveTilt(unittest.TestCase):
+    def test_brief_non_gravity_acceleration_does_not_pull_tilt(self):
+        tracker = Tracker(adaptive_tilt=True)
+        still = (0.0, 0.0, 1.0)
+        gyro = (0.0, 0.0, 0.0)
+        tracker.update(still, gyro, None, 0.0)
+        # Acceleration still has 1 g magnitude, but points 30 degrees off gravity.
+        for i in range(1, 21):
+            tracker.update((0.5, 0.0, 0.75 ** 0.5), gyro, None, i / 100)
+        self.assertEqual(tracker.orientation_quat(), [1.0, 0.0, 0.0, 0.0])
+
+    def test_sustained_rest_recovers_tilt_faster(self):
+        fixed, adaptive = Tracker(), Tracker(adaptive_tilt=True)
+        for tracker in (fixed, adaptive):
+            tracker.update((0.5, 0.0, 0.75 ** 0.5), (0.0, 0.0, 0.0), None, 0.0)
+            for i in range(1, 101):
+                tracker.update((0.0, 0.0, 1.0), (0.0, 0.0, 0.0), None, i / 100)
+        fixed_error = quat_angle_deg(fixed.orientation_quat())
+        adaptive_error = quat_angle_deg(adaptive.orientation_quat())
+        self.assertLess(adaptive_error, fixed_error * 0.6)

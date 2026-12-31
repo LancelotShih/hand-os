@@ -116,6 +116,12 @@ function showSideState(side) {
 function showTumble(side, s) {
   side.part("tumble").style.display = s && s.tumbling ? "block" : "none";
   if (!s || !s.tumbling) { side.trail.length = 0; return; }
+  const motion = side.part("tumblemotion");
+  motion.hidden = !s.tumble_motion_rejected && !s.tumble_rejected_points;
+  const motionText = s.tumble_motion_rejected
+    ? "Slow down. Readings are paused during fast turns."
+    : s.tumble_rejected_points + " readings skipped during fast turns.";
+  if (motion.textContent !== motionText) motion.textContent = motionText;
   const need = state.tumble_min_coverage, bar = side.part("tumblebar");
   bar.style.width = Math.min(100, s.tumble_coverage / need * 100) + "%";
   bar.className = "tumblebar" + (s.tumble_ready ? " ok" : "");
@@ -229,9 +235,8 @@ es.addEventListener("status", e => {
     while (side.hist.length && side.hist[0].t < now - HIST_S) side.hist.shift();
     drawView(side.part("view"), sampleOf(side), orientationQuat);
     const s = stateOf(side);
-    if (s && s.tumbling) {
-      // the shared orientation turns both balls, even if one sensor has no reading yet
-      drawSweep(side.part("sweep"), s, orientationQuat || (latest ? latest.quat : [1, 0, 0, 0]), side.trail);
+    if (s?.tumbling) {
+      drawSweep(side.part("sweep"), s, orientationQuat || [1, 0, 0, 0], side.trail);
     }
   });
   drawCharts(HIST_S, state ? state.pass_ut : 5);

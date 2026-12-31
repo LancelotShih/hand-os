@@ -30,6 +30,14 @@ PAGE_DIR = HERE / "web" / "page"
 
 # orientation
 AHRS_BETA = 0.05          # Madgwick gain: accelerometer's pull on tilt
+TILT_RECOVERY_BETA = 0.2
+TILT_RECOVERY_MIN_ERROR_DEG = 2.0
+TILT_ACCEL_TOLERANCE_G = 0.15
+TILT_MOVING_ERROR_DEG = 12.0
+TILT_FAST_TURN_DPS = 90.0
+TILT_REST_TURN_DPS = 5.0
+TILT_REST_ACCEL_CHANGE_G = 0.04
+TILT_REST_S = 0.25
 MAG_LATENCY_S = 0.012     # AK09916 sample age when read
 HISTORY_S = 0.25          # orientation history kept to line up with that age
 MAX_GAP_S = 0.2           # a longer pause in the sensor loop can't be integrated
@@ -53,6 +61,8 @@ PASS_UT = 5.0             # field-comparison and calibration-consistency thresho
 PASS_MIN_TURN_DEG = 30.0  # minimum board rotation from the reference orientation for coil-off comparison scores
 
 # tumble
+TUMBLE_PCB_MAX_TURN_DPS = 90.0
+TUMBLE_MOTION_SETTLE_S = 0.1
 TUMBLE_MIN_POINTS = 500   # magnetometer samples needed, about 6 s
 TUMBLE_MAX_POINTS = 12000 # about 2 minutes; past this the readings are thinned
 TUMBLE_MIN_COVERAGE = 0.75    # share of directions reached before Finish is allowed

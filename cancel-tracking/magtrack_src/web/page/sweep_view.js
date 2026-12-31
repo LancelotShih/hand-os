@@ -1,5 +1,4 @@
-// The tumble as a ball that turns with the board.  Whatever part of the ball the
-// field passes through gets painted, so turning grey patches to the top paints them.
+// A rotating coverage ball with sensor axes and an arrow for the sampled field.
 const BALL_PIXELS = 260;              // drawn at this size, then scaled to fit
 const BALL_EDGE = 0.38;               // same direction boundaries as tumble.py
 const TRAIL_POINTS = 500;
@@ -38,8 +37,7 @@ function hexColor(hex) {
   return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 }
 
-// Colours the ball one pixel at a time.  The top of the ball is the field's far
-// end, so each pixel is scored by the opposite direction.
+// Colour each patch by the sampled directions in sensor coordinates.
 function paintBall(q, swept) {
   const done = hexColor(css("--good")), todo = hexColor(css("--patch"));
   const cells = new Uint8Array(27);
@@ -56,9 +54,9 @@ function paintBall(q, swept) {
       const d = -Math.sqrt(1 - rr);
       const yc = v * se + d * ce, zw = v * ce - d * se;
       const p = rot(back, [u * ca + yc * sa, -u * sa + yc * ca, zw]);
-      const cell = (-p[0] > BALL_EDGE ? 2 : -p[0] < -BALL_EDGE ? 0 : 1) * 9
-                 + (-p[1] > BALL_EDGE ? 2 : -p[1] < -BALL_EDGE ? 0 : 1) * 3
-                 + (-p[2] > BALL_EDGE ? 2 : -p[2] < -BALL_EDGE ? 0 : 1);
+      const cell = (p[0] > BALL_EDGE ? 2 : p[0] < -BALL_EDGE ? 0 : 1) * 9
+                 + (p[1] > BALL_EDGE ? 2 : p[1] < -BALL_EDGE ? 0 : 1) * 3
+                 + (p[2] > BALL_EDGE ? 2 : p[2] < -BALL_EDGE ? 0 : 1);
       const color = cells[cell] ? done : todo;
       const light = 0.62 + 0.38 * Math.max(0, 0.35 * v - 0.2 * u - 0.91 * d);
       data[i] = color[0] * light;
@@ -82,7 +80,7 @@ function drawSweep(canvas, s, q, ballTrail) {
 
   // the path swept so far
   if (s.tumble_now) {
-    const here = s.tumble_now.map(c => -c);
+    const here = s.tumble_now;
     const last = ballTrail[ballTrail.length - 1];
     if (!last || here.some((c, i) => c !== last[i])) ballTrail.push(here);
     if (ballTrail.length > TRAIL_POINTS) ballTrail.shift();
@@ -104,20 +102,44 @@ function drawSweep(canvas, s, q, ballTrail) {
   corners.forEach((c, i) => i ? g.lineTo(c[0], c[1]) : g.moveTo(c[0], c[1]));
   g.closePath(); g.fill();
   g.globalAlpha = 1;
-  const nose = at([.5, 0, 0]);
-  g.fillStyle = css("--ink");
-  g.beginPath(); g.arc(nose[0], nose[1], 4, 0, 7); g.fill();
-
-  // where the paint lands, with an arrow from above
-  if (s.tumble_now) {
-    const c = at(s.tumble_now.map(v => -v));
-    const out = [cx + (c[0]-cx)*1.32, cy + (c[1]-cy)*1.32];
-    g.strokeStyle = css("--ink");
+  const origin = at([0, 0, 0]);
+  const axes = [
+    [[1, 0, 0], "X", "--meas"],
+    [[0, 1, 0], "Y", "--field"],
+    [[0, 0, 1], "Z", "--pred"],
+  ];
+  g.font = "bold 13px system-ui";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  for (const [axis, label, color] of axes) {
+    const tip = at(axis.map(v => v * 0.78));
+    const tail = at(axis.map(v => v * -0.62));
+    g.strokeStyle = g.fillStyle = css(color);
+    g.lineWidth = 2;
+    g.setLineDash([4, 3]);
+    g.beginPath(); g.moveTo(tail[0], tail[1]); g.lineTo(origin[0], origin[1]); g.stroke();
+    g.setLineDash([]);
+    g.beginPath(); g.moveTo(origin[0], origin[1]); g.lineTo(tip[0], tip[1]); g.stroke();
+    const text = at(axis.map(v => v * 0.93));
+    g.strokeStyle = css("--card");
     g.lineWidth = 3;
-    g.beginPath(); g.arc(c[0], c[1], 9, 0, 7); g.stroke();
-    if (Math.hypot(c[0]-cx, c[1]-cy) > R * 0.25) {
-      g.lineWidth = 2;
-      g.beginPath(); g.moveTo(out[0], out[1]); g.lineTo(cx + (c[0]-cx)*1.08, cy + (c[1]-cy)*1.08); g.stroke();
+    g.strokeText("+" + label, text[0], text[1]);
+    g.fillText("+" + label, text[0], text[1]);
+  }
+
+  if (s.tumble_now) {
+    const [x, y] = at(s.tumble_now);
+    const dx = x - cx, dy = y - cy, length = Math.hypot(dx, dy);
+    if (length > 8) {
+      const ux = dx / length, uy = dy / length;
+      g.strokeStyle = g.fillStyle = css("--ink");
+      g.lineWidth = 3;
+      g.beginPath(); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke();
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x - 13 * ux + 5 * uy, y - 13 * uy - 5 * ux);
+      g.lineTo(x - 13 * ux - 5 * uy, y - 13 * uy + 5 * ux);
+      g.closePath(); g.fill();
     }
   }
 }

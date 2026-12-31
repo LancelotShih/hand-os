@@ -89,10 +89,15 @@ Each PCB endpoint has its own corrections, mounting alignment and coil map
 under `data/calibration/`. With the coil off, record the board at known
 stationary poses and during turns around each axis to verify accelerometer
 and gyro signs. Run the magnetometer tumble to fit the mounting alignment
-before measuring the ambient field. Then follow [position setup](#position-setup)
+before measuring the ambient field. PCB calibration skips measurements during
+turns faster than 90°/s and for 0.1 seconds afterward. Then follow [position setup](#position-setup)
 with fresh known points. Repeat held-out positions to check repeatability,
 and use the recording's sample timestamps to measure the position update rate.
-The sensor panel reports the magnetic reading rate.
+The sensor panel reports the magnetic reading rate. PCB orientation reduces
+accelerometer feedback during rapid motion or when acceleration disagrees with
+gravity. After about a quarter second of stable acceleration and low rotation,
+it corrects larger tilt errors faster. This correction uses the gyro and
+accelerometer and does not supply a heading reference.
 
 ### Comparing the magnetometers
 
