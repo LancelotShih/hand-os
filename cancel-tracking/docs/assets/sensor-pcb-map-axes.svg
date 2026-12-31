@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 930 490" role="img" aria-labelledby="title description">
+  <title id="title">Sensor PCB top view and map axes</title>
+  <desc id="description">With both connectors at the top and the TDK chip at the lower right,
+    ICM positive X points right, positive Y points toward the top edge of the drawing, and positive Z
+    points out of the PCB. The two possible MMC sensing locations are at the lower left and center.</desc>
+  <defs>
+    <marker id="axis-tip" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="3.5" markerHeight="3.5" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#fcef98"/>
+    </marker>
+    <style>
+      text { font-family: system-ui, sans-serif; }
+      .label { fill: #f4f9f4; font-size: 17px; font-weight: 650; }
+      .part { fill: #d2e7d7; font-size: 14px; }
+      .axis-label { fill: #fcef98; font-size: 20px; font-weight: 750; }
+    </style>
+  </defs>
+
+  <rect x="10" y="10" width="910" height="470" rx="19" fill="#f1f4f1"/>
+  <path d="M58 46H872L900 74V390L863 425H65L30 390V74Z"
+        fill="#214f3b" stroke="#417358" stroke-width="5"/>
+
+  <!-- Connector and switch landmarks from the supplied top view. -->
+  <g fill="#27322e" stroke="#6b7b6d" stroke-width="2">
+    <rect x="35" y="53" width="167" height="241" rx="7"/>
+    <rect x="732" y="53" width="163" height="241" rx="7"/>
+    <rect x="311" y="63" width="136" height="130" rx="5"/>
+  </g>
+  <g class="label" text-anchor="middle">
+    <text x="118" y="178">Connector</text>
+    <text x="814" y="178">Connector</text>
+    <text x="379" y="134">I²C switch</text>
+  </g>
+
+  <text x="610" y="109" class="label" style="font-size:26px">RQ</text>
+
+  <!-- Either dashed footprint may contain the active MMC. -->
+  <g fill="#172f25" stroke="#82b99f" stroke-width="2" stroke-dasharray="5 5">
+    <rect x="116" y="315" width="103" height="78" rx="7"/>
+    <rect x="396" y="315" width="103" height="78" rx="7"/>
+  </g>
+  <g stroke="#9fd1ba" stroke-width="1.6">
+    <path d="M160 354h15m-7.5-7.5v15M440 354h15m-7.5-7.5v15"/>
+  </g>
+  <g class="part" text-anchor="middle">
+    <text x="167.5" y="413">MMC5983MA IC2</text>
+    <text x="447.5" y="413">MMC5983MA IC1</text>
+  </g>
+
+  <rect x="634" y="315" width="104" height="78" rx="7" fill="#27322e" stroke="#6b7b6d" stroke-width="2"/>
+  <circle cx="645" cy="326" r="3.5" fill="#fcef98"/>
+  <text class="part" x="685" y="413" text-anchor="middle">TDK ICM-20600</text>
+  <g fill="none" stroke="#fcef98" stroke-width="4" stroke-linecap="round" marker-end="url(#axis-tip)">
+    <path d="M686 354H837"/>
+    <path d="M686 354V229"/>
+  </g>
+  <circle cx="686" cy="354" r="10" fill="#27322e" stroke="#fcef98" stroke-width="2.5"/>
+  <circle cx="686" cy="354" r="3" fill="#fcef98"/>
+  <g class="axis-label">
+    <text x="852" y="361">+X</text>
+    <text x="686" y="214" text-anchor="middle">+Y</text>
+    <text x="662" y="371" text-anchor="end">+Z</text>
+  </g>
+
+  <text x="35" y="457" fill="#234536" font-size="15" font-weight="600">
+    Face up for a new map. +Z points toward you. Measure from the coil center to the active MMC crosshair.
+  </text>
+</svg>

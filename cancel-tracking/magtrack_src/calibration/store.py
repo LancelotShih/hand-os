@@ -4,10 +4,18 @@ Used by: earth_cancel.py (load), tracking/tracker.py (save).
 Uses: shared validation and JSON persistence helpers.
 """
 
+import hashlib
+import json
 from pathlib import Path
 
 from magtrack_src.persistence import read_json_object, write_json_atomic
 from magtrack_src.validation import orthogonal_matrix3, vector3
+
+
+def correction_id(offset, gains, axes, use_calibration):
+    """Identifier for the complete magnetic correction applied to a map."""
+    data = (offset, gains, axes, use_calibration)
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:24]
 
 
 class CalibrationFile:

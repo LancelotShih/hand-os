@@ -63,9 +63,11 @@ Saved calibration loads automatically. For new sensor corrections, follow
 electromagnet off and measure the ambient field first. After that measurement,
 switch the electromagnet on manually and confirm in the page to start tracking.
 After recalibration, measure the ambient field again with the coil off to
-restore the measured-versus-reference display. If the corrections changed,
-start a new map and record fresh coil calibration points to resume position
-tracking.
+restore the measured-versus-reference display. If corrections changed and the
+map has no measurements or fitted coil, the capture replaces its saved axes.
+If the map contains coil calibration, **Start a new map** clears those
+measurements and axes so you can calibrate the coil again. It also lets you
+deliberately choose different axes for an empty map.
 The application neither senses nor controls the physical coil power; its
 `coil_on` status records the user's confirmation.
 
@@ -76,6 +78,15 @@ between runs. Their effect is defined in [field calculation](#field-calculation)
 and reference replacement is described in [lifecycle](#lifecycle).
 
 ### Bringing up a sensor PCB
+
+![Sensor PCB top view with the ICM axes and both possible MMC locations](assets/sensor-pcb-map-axes.svg)
+
+[Original Capstone PCB render](assets/Capstone_Sensor_PCB.png)
+
+For a tabletop map, orient the PCB as shown before the first coil-off ambient
+capture. The ICM defines the map directions. Use the center of the active
+MMC footprint as the point you measure from the coil center. The diagram
+shows both footprints because the active one depends on the board and channel.
 
 Run one acquisition process on the bus. Either sensor PCB can run by itself.
 PCB mode defaults to bus 1, switch
@@ -89,9 +100,9 @@ Each PCB endpoint has its own corrections, mounting alignment and coil map
 under `data/calibration/`. With the coil off, record the board at known
 stationary poses and during turns around each axis to verify accelerometer
 and gyro signs. Run the magnetometer tumble to fit the mounting alignment
-before measuring the ambient field. PCB calibration skips measurements during
-turns faster than 90°/s and for 0.1 seconds afterward. Then follow [position setup](#position-setup)
-with fresh known points. Repeat held-out positions to check repeatability,
+before measuring the ambient field. See [magnetometer calibration](#magnetometer-calibration)
+for the 3D guide and how PCB mode handles fast turns. Then follow
+[position setup](#position-setup) with fresh known points. Repeat held-out positions to check repeatability,
 and use the recording's sample timestamps to measure the position update rate.
 The sensor panel reports the magnetic reading rate. PCB orientation reduces
 accelerometer feedback during rapid motion or when acceleration disagrees with
@@ -157,21 +168,11 @@ The coil is treated separately because its field changes with position:
 total_field(position) = ambient_field + coil_field(position)
 ```
 
-**The reference field is the corrected total reading saved during capture.**
-`Tracker.reference_field` is a fixed stored vector in the reference axes until
-another capture replaces it. What it contains depends on the coil:
-
-```text
-coil off: reference_field = ambient_field
-coil on:  reference_field = ambient_field + coil_field(home)
-```
-
-With the coil off, capture can be anywhere in the assumed uniform ambient field;
-the components are expressed in the axes defined by that capture. With the coil
-on, current position tracking assumes capture on the entered home mark in its
-reference orientation. It does not separately measure or store `ambient_field`
-when the coil is on. Calling that combined reading Earth alone would be incorrect. Startup
-that measures the ambient field with the coil off is in [next steps](next-steps.md).
+**The reference field is the corrected ambient field captured with the coil
+off.** Measure it anywhere in the assumed uniform working area. The first
+capture establishes the map directions. Later captures use gravity and
+ambient field to align back to those directions, even from a different pose.
+The tracker holds this reference constant while the coil is on.
 
 ## Field calculation
 
@@ -193,32 +194,30 @@ different directions. Their field difference has strength about 14.1 uT, and the
 angle between them is 90 degrees. This is why the interface reports both values.
 
 `axes` maps the magnetometer input axes into the ICM's accel/gyro axes.
-The ICM driver already performs its fixed axis mapping; the MMC's mapping is
-fitted. With software calibration off, gains are one and offset is zero;
-the axis mapping is still applied.
+The ICM-20600 driver's accelerometer and gyro use native XYZ. The MMC5983MA
+driver preserves its left-handed SET-polarity XYZ, so the fitting step requires
+a handedness-changing transform into the right-handed ICM axes. The legacy
+ICM-20948 driver applies its separate AK09916 transform. With software
+calibration off, gains are one and offset is zero. The axis mapping still applies.
+[TDK ICM-20600 axis diagram](https://datasheet.octopart.com/ICM-20600-InvenSense-datasheet-165301319.pdf#page=29)
+· [MEMSIC MMC5983MA package axes](https://store.soarcloud.com/docs/haya_imu/Memsic_09102019_MMC5983MA_Datasheet_Rev_A-1635338.pdf#page=20)
 
 The stored `offset` is the fitted raw center **multiplied by the gains**.
 Consequently `gains * m - offset` equals `gains * (m - raw_center)`.
 Do not substitute the raw center directly into the first expression.
 
-`reference_field` is the captured constant vector described above:
-
-- Coil off, uniform ambient field: `error` should be near zero at every covered
-  position and orientation, subject to calibration and orientation error.
-- Coil on, captured at sensor home: `error = B(here) - B(home)`, provided the
-  background is uniform and the reference axes still match the setup.
-
-`Locator` adds the fitted `B(home)` back to this difference and solves for a
-position. Calibration, orientation error, drift, background changes, and model
-error all contribute to the remaining field; it is not an isolated coil
-measurement with independently verified accuracy.
+With a uniform ambient field, `error` should stay near zero while the
+coil is off. Once the coil is on, that same subtraction estimates the coil
+field at the current position. `Locator` uses this field directly.
+Sensor noise, tilt and heading errors, ambient gradients, and the coil model
+all contribute to position error.
 
 ### Field names in code and saved output
 
 | Name | Meaning |
 |---|---|
 | `ambient_field` | Conceptual fixed background: Earth plus other uniform, steady contributions; `AMBIENT_FIELD` in the simulator |
-| `reference_field` | Corrected reading stored by `Tracker` after `ReferenceCapture`; may include the coil at home |
+| `reference_field` | Coil-off ambient reference stored by `Tracker` after `ReferenceCapture` |
 | `mean_ambient_field` | Mounting fit's average rotated field, estimated from coil-off tumble readings |
 | `coil_field` / `Coil.field(position)` | Position-dependent coil contribution |
 | `error` | Measured field minus captured reference; includes measurement/model errors as well as the coil-field difference |
@@ -239,11 +238,7 @@ and the command-line comparison report.
 | Estimated sensor mounting tilt | Fitted deviation from an axis-aligned mounting; not current board tilt | `mounting.tilt_deg` |
 | Field-strength consistency of calibration readings | Difference from mean corrected strength that contains 95% of the calibration readings | `spread_after_ut` |
 | Estimated movement per 1 uT field change | Movement that produces a 1 uT change locally, along the direction where the model's field changes least | `mm_per_ut` |
-| Position difference using all measurements | Distance between entered and calculated coordinates using the model fitted to all measurements | `off_mm` |
-| Position difference with this measurement excluded | Same distance after a local model refit that excludes this measurement | `left_out_mm` |
 
-Both position checks start calculating position at its entered coordinates.
-Their limits are explained under [position validity](#position-model-and-validity).
 The field angle is undefined when either vector has zero strength; the current
 `angle_deg` helper returns zero in that case. A displayed zero is then a fallback,
 not evidence that the field directions agree.
@@ -254,8 +249,7 @@ columns contain its components. Status JSON still uses `earth` for the same
 reference vector and `capturing: "earth"` for reference capture in progress.
 Comparison dictionaries also retain the key `direction` for field-angle scores.
 These historical names do not imply a separate Earth-only measurement, predicted
-field, or independently measured accuracy. JSON/CSV
-formats, calibration filenames, and the `/capture` route are unchanged.
+field, or independently measured accuracy.
 
 ## Frames, origins, units, and time
 
@@ -269,21 +263,13 @@ Heading is rotation around vertical; tilt describes leaning away from level.
 | Chip axes | Each magnetometer's register axes | AK09916 or MMC5983MA driver |
 | Board axes | ICM accel/gyro axes | `icm20948.mag_to_body` for AK09916; `Tracker.axes` for MMC |
 | Level axes | Initial accelerometer direction mapped to +z; heading arbitrary | `Tracker._q`, board to level |
-| Reference axes | Board axes at the last completed reference capture | `conj(_q_ref) * _q`, board to reference |
-| Position coordinates | Reference directions, with origin at the user-measured coil center | Positions and `Locator.home`, in cm |
+| Map axes | Board directions at the first successful coil-off capture | Saved gravity, ambient vector, and frame ID |
+| Position coordinates | Map directions with origin at the measured coil center | Centimeters from the coil center to the active magnetometer |
 
-**Sensor home is a position, not another rotation frame.** There are three
-distinct pieces of state:
-
-1. `Locator.home`: the entered coordinates of the physical sensor mark.
-2. `Tracker._q_ref`: the orientation at the completed reference capture.
-3. `Tracker.reference_field`: the field measured during that capture.
-
-**Save sensor home coordinates** changes (1) and refits the coil. It does not take a magnetic
-reading or change (2). **Measure reference field at sensor home** requests new (2) and (3). The
-program cannot verify that the board is physically on the mark or squared to it.
-Correcting coordinates of an unchanged mark differs from moving the mark:
-moving it changes the field being subtracted and requires new point readings.
+There is no required starting location. An ambient recapture recovers the
+saved directions without changing the coil origin. **Start a new map**
+clears the directions and measurements so the next successful capture can
+define a different frame.
 
 The coordinate origin remains the measured coil center, even if the fitted
 model's `Coil.center` moves slightly away from zero. `from_coil_cm` is distance
@@ -297,23 +283,16 @@ Position z is physically up only when the reference pose is flat and face up.
 
 ### Checking the coordinate directions
 
-The directions come from the ICM chip's accelerometer/gyro axes, held fixed as
-they were at capture. They are not the coil's axes or arbitrary bench directions.
-With the board flat and face up, +z points out of the chip. The small x/y arrows
-printed beside the chip normally mark +x and +y.
+The initial coil-off pose fixes the ICM's directions for the entire map.
+With the PCB face up, +Z points out of the component face. Use the
+[PCB axis diagram](assets/sensor-pcb-map-axes.svg) to identify the in-plane
+directions. If +X points toward the coil, a sensor 10 cm away along that
+axis has coordinates `(-10, 0, 0)`.
 
-To check the physical board against the display, capture at home, then lift one
-edge. The 3D board should tilt the same way; its black dot marks the +x edge.
-Lift a side edge to identify +y. Position signs describe which side of the coil
-the sensor occupies: if +x points toward the coil, a sensor home 10 cm away is
-`(-10, 0, 0)`.
-
-Axis-sign errors can produce mirrored motion or a misleadingly small fit error.
-Check the physical chip axes and several directions of motion independently.
-Include calibration points above and below the coil's height. After fitting,
-raise the board and check that displayed z increases. If it decreases, correct
-the entered coordinates against the chip axes; the display alone cannot
-identify which sign was wrong.
+The browser can remap **Displayed axes** for viewing. The marker, grid,
+and displayed XYZ use that remap together. Enter calibration coordinates
+in the saved map axes. Use **Reset displayed axes** if you want the display
+and entries to use the same convention.
 
 ### Measurement time
 
@@ -354,76 +333,46 @@ Within `position`, `coil_model.py` owns the field and local movement-per-field-c
 calculations, `coil_fit.py` owns numerical fitting, and `position_solver.py`
 owns the current solve and point checks. Those modules have no live state,
 worker threads or file access. `locate.py` coordinates those calculations with
-measurement collection, live state, workers and persistence. The current solver
-still selects the nearer mirror using its starting position; moving it to a
-separate module has not yet separated matching from movement-history policy.
+measurement collection, live state, workers and persistence. `field_lookup.py`
+finds matching positions. `Locator` selects and exposes alternatives using
+the previous or user-selected position.
 
 ## One acquisition step
 
 ```text
-IMU.read() -> accel, gyro, fresh mag or None -> timestamp
+PCB mode: SensorPCB.read() -> ICM accel/gyro and timed MMC field
+Legacy mode: IMU.read() -> accel/gyro and fresh AK09916 field, if ready
   Pair.update()
-    consume newest unread MMC reading, if enabled
-    update MMC Tracker with this accel/gyro step
-    update ICM Tracker with the same accel/gyro step
-    if ICM emits a view sample:
-      attach last MMC view sample, if connected
-      call Locator.update() synchronously
-  DataLog.add() -> synchronous CSV writes, if logging
-  Feed.push() -> attach sequence number, retain sample
-  HTTP /stream -> deliver buffered samples and a status snapshot
-  browser -> update readouts and draw canvases
+    update the primary Tracker
+    update the optional legacy comparison Tracker from the newest MMC reading
+    attach the latest comparison sample and Locator result to primary view samples
+  DataLog.add() -> write CSV when recording
+  Feed.push() -> attach sequence number and retain sample
+  HTTP /stream -> deliver buffered samples and orientation/status events
 ```
 
-Each `Tracker` performs its own orientation integration, gyroscope zero-rate estimation,
-history lookup, tumble collection, reference capture, and magnetic averaging.
-The two trackers normally receive matching initial bias and identical IMU
-inputs, but orientation is duplicated state, not one shared object. Their
-reference captures and magnetic measurement times are separate.
-
-Magnetic readings are rotated individually and then averaged in fixed-count
-blocks: five for the ICM, three for the MMC by default. About 50 ms is an
-expected duration at nominal rates, not a fixed time window.
-
-`MmcReader` has one latest-unread slot. A newer reading overwrites an unconsumed
-one. `Pair` retains the last completed MMC view sample and attaches it to ICM
-view samples until another arrives. Thus the two panel values are not
-necessarily simultaneous, and `raw.csv` includes consumed MMC readings rather
-than every conversion the MMC thread performed.
+Each Tracker integrates orientation, estimates gyro bias, and rotates magnetic
+readings individually before averaging them in fixed-count blocks. The legacy
+comparison reader keeps only the newest unread MMC reading. PCB mode takes the
+primary field directly from the MMC and preserves the conversion timestamp.
 
 ## Data contracts
 
-Samples are dictionaries, without a central type or schema validator.
-
-Internally, locator calibration entries use `CoilCalibrationMeasurement` from
-`position/measurements.py`: entered `position_cm`, home-relative
-`field_difference_ut`, and `max_field_deviation_ut` during capture. This named
-tuple preserves numerical precision and the existing saved JSON keys. It does
-not yet carry capture timestamps or calibration/reference identifiers; those
-remain work in the plan. It must not be interpreted as an absolute coil-field
-measurement for the future lookup table.
+Each saved `CoilCalibrationMeasurement` contains `position_cm`, the
+ambient-subtracted `coil_field_ut` in map axes, and the maximum field deviation
+during capture. Editing XYZ retains the field and deviation. `points_revision`
+in locator status lets the server reject edits from an outdated table.
 
 | Producer | Fields and availability |
 |---|---|
-| `Tracker._sample` | Always: `quat`, `euler`, `turn`, `measured`, `measured_mag`, `calibration_on`; `predicted`, `error`, `error_ut`, `error_deg` are null without a usable reference |
-| Tracker with reference | Also: `predicted_mag`, `peak`, `peak_deg`; all magnetic vectors use that tracker's reference axes |
-| `Pair.update` | `mmc`: latest cached MMC sample or null; `locate` when a locator is supplied |
-| `Locator.update` success | `position`, `from_coil_cm`, `from_home_cm`, `mismatch_ut`, `mm_per_ut` |
-| Locator without result | `position: null`, with a `why` string; success-only fields are absent |
-| `Feed.push` | Adds `seq` to the sample after logging |
+| `Tracker._sample` | Orientation and field values, sample frame/reference/correction IDs, and `coil_field` when the ambient reference is ready and the coil is confirmed on |
+| `Pair.update` | `mmc` for a cached legacy comparison sample and `locate` when a locator is supplied |
+| `Locator.update` | Position, distance, mismatch, local sensitivity, and ambiguity information. `preview` identifies a default-model position. A missing position includes a reason. |
+| Sensor loop and feed | `timestamp_ms` from the monotonic acquisition clock and an incrementing `seq` |
+| Status | Connection and calibration state, orientation, recorded points, matching position choices, and fitted or preview coil information |
 
-Sample quaternion/turn describe the current IMU step; the field is an average
-of earlier magnetic measurements. Samples do not include acquisition times,
-block intervals, reference identifiers, or MMC freshness identifiers.
-
-`Pair.status()` returns the ICM status plus `finish_ready`, optional MMC status
-(with connection/error), and optional locator status (home, points, fit state,
-coil summary). HTTP adds ICM connection/error, thresholds, and log status.
-These are separately locked snapshots, not one atomic snapshot of the system.
-Tracker status also exposes `orientation_quat` at the status-update rate. Before
-the first reference capture it is the live board-to-level estimate (heading is
-arbitrary); afterward it is relative to the captured reference. This lets the
-browser show board rotation even while no magnetic view samples are available.
+Status is assembled from separately locked snapshots. The browser receives
+orientation updates even before the first usable magnetic reference.
 
 ## Magnetometer calibration
 
@@ -431,13 +380,26 @@ Rotation calibration, called a tumble in the code, corrects sensor readings
 before the reference is measured and subtracted. It is separate from measuring
 the ambient/reference field.
 
-With the coil off or far away, click **Calibrate magnetometers** and slowly turn the rigid sensor
-assembly through every direction near one spot, typically for 20-30 s. The same
-ambient vector must be present throughout. Move the black ring onto the unfilled
-directions on the coverage ball. **Calculate and save corrections** unlocks at 20 of 26 directions. With
-the MMC enabled, it also waits for MMC coverage while the initial mounting fit
-is still needed. Click **Calculate and save corrections** to run the fits, then hold roughly still for
-the automatic reference capture.
+With the coil off, click **Calibrate magnetometers**. Slowly turn the PCB
+through different faces and diagonals while staying near one spot. The 3D
+guide labels the sensor's positive X, Y and Z directions. The black arrow is
+the most recent accepted magnetic field direction in those axes. Green
+patches have readings and gray patches still need coverage. Turn the board
+so the arrow moves toward gray patches.
+
+In PCB mode, turns above **90°/s** skip magnetic readings for the tumble until
+at least **0.1 seconds** after the last over-limit gyro sample. The page shows
+**Slow down** during that pause and keeps a skipped-reading count afterward.
+Skipped readings contribute neither coverage nor calibration points. The
+gyro clipping counter is separate. If it increases during a tumble, cancel
+and start again with slower turns, since lost heading can affect the
+orientation of later samples too.
+
+**Calculate and save corrections** requires at least 500 accepted readings
+and 20 of 26 field directions. In legacy comparison mode, an attached MMC
+with unknown mounting also needs enough coverage. After saving in the
+tracking app, keep the coil off, set the PCB down, and click
+**Measure ambient field with coil off** to restore the field comparison.
 
 The fit works as follows:
 
@@ -453,20 +415,27 @@ The fit works as follows:
    mounting; the ICM uses its fixed driver axis mapping. Its **Estimated sensor mounting tilt**
    result is a diagnostic, not an independent accuracy measurement.
 
-A completed fit replaces the old correction. A green quality result means 95%
-of the fitted readings are within `PASS_UT` (5 uT) of their mean corrected strength.
-A red fitted result is still applied.
+The app applies a completed fit even if the result is red. A green result
+means 95% of the fitted readings are within `PASS_UT` (5 µT) of their mean
+corrected field strength. It provides no separate pass or fail for the
+mounting alignment.
 
-Afterward, with the coil off, turn the board and check that field error stays
-under `PASS_UT`. This is an operating target, not independent accuracy validation.
+After capturing the new reference with the coil off, check the field
+comparison through a few slow turns and a return to the starting pose.
+The measured and reference arrows should remain close in the saved axes.
+The 5 µT field difference is a bench target. To check position accuracy,
+use known positions that were held out of the coil fit.
 
 The MMC also uses hardware SET/RESET to remove its own sensor offset and defaults
 to software magnetic correction off. That assumes the hardware correction is
 sufficient; fields from attached materials may still require software correction.
 Its mounting fit remains applied even with the software switch off and must be
-repeated after remounting. The fitted mapping can leave its reference pointing
-opposite to the ICM's: that sign ambiguity does not affect per-sensor cancellation
-or comparison scores.
+repeated after remounting. A tumble alone cannot resolve the overall magnetic
+sign. The app uses the MMC's datasheet handedness to choose it. At startup,
+older positive-determinant MMC alignments are corrected by reversing the
+magnetic vector. If a saved coil map matches those old corrections, its
+ambient and coil fields are reversed together so the saved directions and
+point coordinates remain usable.
 
 The sphere fit uses only magnetic readings, not orientation. The mounting fit
 does use orientation. A spherical result does not by itself establish correct
@@ -486,80 +455,79 @@ These names refer to different operations in the current code:
 | Magnetometer correction | Reading midpoint and relative axis sensitivity | Tumble; correction saved per sensor |
 | Mounting alignment | Magnetometer axes relative to gyro/accel axes | Same tumble; MMC mapping saved/applied, ICM fit displayed only |
 | Gyroscope zero-rate estimate (`bias`) | Rotation reported during an assumed rest | Automatic quiet windows; saved only at tumble completion |
-| Coil model calibration | Coil center, axis/strength and effective length | Known-position field differences; home, points and model saved |
-| Reference field measurement | Field and pose used as the subtraction reference | Automatic startup or capture button; not saved across runs |
+| Coil model calibration | Coil center, axis/strength and effective length | Known-position coil fields; map axes, points, and fitted model saved |
+| Reference field measurement | Field and pose used as the subtraction reference | Explicit coil-off capture; its current field reference is measured each run |
 
-The last operation is a reference measurement, not a correction of the sensor.
-When the coil is on, its field is included. Entering home coordinates is setup,
-not a sensor calibration. There is no accelerometer correction calibration or
-gyro scale calibration in this application. Orientation starts from gravity
-with arbitrary heading; magnetometer heading initialization is not implemented.
+The orientation filter starts from gravity with arbitrary heading. A
+successful coil-off capture aligns the board to the map using both gravity
+and the ambient field. Position tracking uses gyro and accelerometer
+orientation updates while the coil is on.
 
 ## Lifecycle
 
 | Operation | What actually changes |
 |---|---|
-| Startup | Loads saved sensor corrections/mounting and coil data; waits for the user to measure the ambient field with the physical coil off |
-| Confirm coil state | The user switches the electromagnet manually and confirms its state in the page; `coil_on` is this software confirmation, not a sensor reading or hardware control |
-| Gyro rest detected | Replaces that tracker's in-memory bias; it is written to disk only with a completed tumble |
-| Calibrate magnetometers / Cancel calibration | Starts fresh collection / discards collection and any unfinished calculation; existing corrections keep running; start clears the previous displayed result |
-| Calculate and save corrections | Fits outside locks, discards superseded results, otherwise applies corrections, optionally applies MMC mounting, saves files, starts another reference capture |
-| Apply magnetometer midpoint and scale corrections | Keeps saved corrections but changes their use; clears the field reference and starts a new capture |
-| Measure reference field at sensor home | Starts averaging; the previous reference remains usable until replacement completes; resets peaks and the sample block when complete |
-| Clear sensor calibration | Invalidates unfinished tumble calculations, waits for any already-applied result to finish saving, then clears sensor corrections, bias and tumble result; keeps MMC mounting, coil points/model/home, orientation state, and recordings; starts another capture |
-| Save sensor home coordinates | Validates entered coordinates, keeps current coil-coordinate points, starts refitting; legacy home-relative points are translated once |
-| Record field at entered position | Averages `LOCATE_POINT_SAMPLES` view errors; rejects excessive variation, otherwise appends a point and refits |
-| Delete coil calibration measurements | Cancels point capture, invalidates pending fits/position results, clears fitting status and removes points/model/checks; keeps entered home |
+| Startup | Loads saved corrections and map data, then waits for a coil-off ambient capture |
+| Measure ambient field with coil off | Captures a new reference, restores saved map directions, and clears position history. Replaces stale directions when the map contains no measurements or fitted coil. |
+| Confirm coil state | Updates the software coil state. The Pi does not sense or switch coil power. |
+| Calculate and save corrections | Fits and stores the sensor corrections, invalidates the field reference, and requires another coil-off capture |
+| Apply or clear sensor corrections | Invalidates the reference. Incompatible coil maps require a new map, unless the existing map is empty. |
+| Record field at entered position | Averages absolute coil fields and rejects captures that vary too much |
+| Edit coordinates | Keeps the original field and capture spread, saves the updated XYZ while fitting, and resumes an unfinished fit on startup |
+| Delete coil calibration measurements | Clears measurements and fits while retaining the map directions |
+| Start a new map | Clears directions and coil measurements, retaining the sensor calibration |
 
 Capture requires at least `CAPTURE_S` (0.3 s) and `CAPTURE_MIN_MAG` (20) fresh
 readings, restarting beyond 15 degrees from its starting pose. It averages in
 sensor axes and picks the middle sample's orientation. This is an approximation
 for a held pose, not motion-compensated averaging.
 
-Coil points store differences against the reference that existed when they were
-captured. There is no automatic invalidation when magnetic calibration,
-reference orientation, physical home, coil output, or the environment changes.
-`Locator` currently detects recapture by comparing `predicted` vectors rounded
-to two decimals; this infers a reference change from its value, without an explicit capture identifier.
+Recorded points use the ambient-subtracted field. Frame, correction, and
+reference IDs prevent a stale sample from entering the position solve. A new
+ambient reference cancels an in-progress point capture. Moving the coil or
+changing its strength or polarity requires new measurements.
 
 ## Position setup
 
-Use the [coordinate-direction checks](#checking-the-coordinate-directions)
-before collecting points. Point an end of the coil toward the working area;
-placing home broadside to the coil puts it near the weak middle plane described
-under [position validity](#position-model-and-validity).
+![Suggested bench placement with the coil center, example N/S poles, and PCB work area](assets/coil-bench-placement.svg)
 
-1. Measure the ICM home mark's coordinates in cm from the coil center, using the
-   board's axes as it sits flat and face up at home. Enter them under Sensor home
-   and click **Save sensor home coordinates**.
-2. Put the board on that mark, squared to its reference directions, with the coil
-   on. Click **Measure reference field at sensor home**. For later launches with saved calibration,
-   put it there before starting the application.
-3. Move the board to a measured position, flat and square as at home. Enter that
-   position from the coil center, hold still, and click **Record field at entered position** (about
-   one second at the expected rate). Collect 8-12 points spread around the area,
-   including different heights. Fitting starts at four points.
-4. Move toward the coil, sideways, and up. Check that the display follows each
-   move. Test positions that were not used for fitting; **Position difference using all measurements** and **Position difference with this measurement excluded**
-   alone do not establish accuracy, as explained under [validity](#position-model-and-validity).
-5. To reset the reference after drift, return to the mark in its reference
-   orientation and click **Measure reference field at sensor home**. This restarts tracking from
-   home; it does not independently measure heading.
+Point one end of the coil into the working area. The diagram shows an example
+with north toward the PCB. Either pole works. To identify the physical poles,
+hold a compass on the coil axis just beyond each end and compare its direction
+with the coil off and on. When the coil field dominates, the north-seeking
+needle tip points away from the north end and toward the south end. Keep the
+coil position and polarity fixed after recording points. A fitted coil's
+displayed N/S labels follow the calibrated field polarity. The preview uses an
+assumed polarity until you choose the matching setting or fit a model. [Magnetic field direction and compasses](https://openstax.org/books/physics/pages/20-1-magnetic-fields-field-lines-and-force)
 
-The card shows how far the fitted center moved from the entered origin. A large
-shift can indicate coordinate errors or limitations of the coil model. Correcting
-home coordinates with **Save sensor home coordinates** keeps the points and refits. Older
-home-relative points are translated to coil coordinates on the first Set sensor
-home; the initial input-box guess comes from the old model.
+1. Mark the **center of the coil** as `(0, 0, 0)`. For a new tabletop map, set
+   the PCB face up and square to your ruler grid and verify the
+   [directions on the PCB](assets/sensor-pcb-map-axes.svg).
+2. With the coil off, hold the PCB still and click **Measure ambient field with
+   coil off**. The first successful capture establishes the map axes. Then turn
+   the coil on and click **Start tracking**.
+   PCB mode shows a position preview before you record any points. It assumes
+   a 5 cm coil centered at the origin along X, with strength based on the bench
+   coil. Start beyond the +X end. Use **Flip preview polarity** if the measured
+   field points the opposite way. If the board appears at a different matching
+   position, use the **Switch to** button for the right coordinates. Alternate
+   matches remain selectable after the fitted model replaces the preview.
+   Preview positions are displayed in the browser. The inference stream and
+   the position columns in recordings use fitted positions.
+3. Hold the PCB at a known location. Measure in centimeters from the coil center
+   to the active MMC center along the saved X, Y and Z axes. Enter those numbers
+   and click **Record field at entered position**. Collect 8–12 points spread
+   around the area, including different heights. Fitting starts at four distinct
+   positions. If you entered the wrong coordinates, click **Edit** on that
+   measurement, correct its XYZ, and click **Save coordinates**. This reuses
+   the recorded field and fits the coil with the corrected position.
+4. Verify positions that were held out of the fit. Move the sensor right, away,
+   and up to check the signs. If the display axes were remapped, reset them to
+   see the saved coordinate directions.
 
-If the coil or physical home mark moves, set the new home, capture the reference
-there in the correct orientation, click **Delete coil calibration measurements**, and collect new points.
-Sensor-correction changes may also require new points; the program does not
-enforce those dependencies. See [lifecycle](#lifecycle) for what each control keeps.
-
-There is no startup wizard, enforced coil-off verification, initial heading
-measurement, or candidate-position selection screen. Those belong to
-[next steps](next-steps.md).
+If you move the coil, reverse its polarity, or change the map axes, collect
+fresh coil measurements. Keeping points near one end helps avoid the weak
+middle plane described in [position validity](#position-model-and-validity).
 
 ## Position model and validity
 
@@ -567,36 +535,21 @@ The coil is an effective two-pole bar magnet with fitted center, strength/axis,
 and half-length. Fitting starts from a coarse grid of centers near zero and
 refines the parameters with an iterative least-squares calculation (Levenberg-Marquardt), repeatedly reducing the squared differences between modelled and recorded fields. The center is limited by
 `LOCATE_CENTER_SLACK_CM` (4 cm); half-length is clamped to bounds inside `coil_model.py`.
-Four points is a minimum count, not proof of adequate geometry or a good fit.
+Four distinct positions are the minimum for a fit. Spread them through the
+working area and include different heights.
 
-The live solve starts at the previous position (initially home), tries other
-starting guesses after a poor or distant result, and chooses the mirror solution closer to
-the previous position. The model gives the same field at mirrored positions.
-In the plane through the coil's middle perpendicular to its axis, an entire
-circle has the same vector field, making position ambiguous there.
+`FieldLookup` searches model samples and refines candidates that match the
+measured field. The 15 cm setting controls the nominal region shown and used
+for starting the lookup. It does not cap tracking range. `mismatch_ut` measures
+agreement with the model. `mm_per_ut` describes local sensitivity to a field
+error and cannot certify global uniqueness.
 
-`mismatch_ut` measures agreement with the model; it is not position accuracy.
-`mm_per_ut` estimates movement per unit of field change. It uses the model's
-field Jacobian: a table of how small movements along x, y and z change the field.
-It does not establish a measured position-accuracy range. Neither a large
-movement-per-field-change value nor leaving the nominal 15 cm
-range currently prevents publication of a position. The 15 cm value controls
-the view and a rule for choosing alternative starting positions, not a hard tracking boundary. A weak or
-incorrect field can therefore fit a distant or wrong position with low mismatch.
-The current rejection test checks field mismatch, not independent accuracy.
-
-**When several positions match the same field:** there is no explicit ambiguity rejection. If
-several positions produce the same reading, the solver searches from the last
-estimate and chooses the nearer mirror solution. It assumes continuous movement;
-the magnetic reading does not establish which solution is correct. Around the
-middle plane, the chosen answer can also depend on the search starting point.
-A displayed position can therefore be ambiguous or wrong while its field
-mismatch is very small. `mm_per_ut` does not detect the separate mirror solution.
-There is no dedicated history/blind-spot warning or assumption flag in the
-current output. The page colors Estimated movement per 1 uT field change green at 1.5 mm/uT or below and
-red above 4 mm/uT. These display thresholds do not establish unique position,
-reject a result, or identify the separate mirror solution. CSV position columns
-do not record ambiguity, sensitivity, or history reliance.
+The model produces the same field at positions mirrored through the coil
+center. In the middle plane, an entire circle can match. On fitted-model
+startup, the tracker asks you to choose when more than one position matches.
+During tracking it follows the closest match to the previous estimate. Use
+**Switch to** to select another current match. The preview starts on the
+assumed +X side. Ambiguity and history flags accompany position samples.
 
 For a vertical coil with north at the top, field above north and below south
 points up; field around the middle plane points down. The axis is not itself a
@@ -645,7 +598,7 @@ files can remain after a failure. Sudden power loss still depends on filesystem
 behavior; the containing directory is not explicitly synchronized. The control
 lock protects one tracker instance, not separate programs sharing its files.
 
-`Locator` advances a local calibration revision when measurements/home change
+`Locator` advances a local calibration revision when measurements change
 and when a fitted model is applied. A fit result is applied only if its input
 revision is still current, even if a later operation recreated identical input
 values. Clearing measurements cancels their capture and immediately resets the
@@ -658,9 +611,10 @@ generation before returning a result or updating the previous position. Invalid
 magnetic vectors and nonfinite calculated positions, mismatch, distances or
 sensitivity are rejected. This protects the live position boundary; it does not
 validate every upstream sample or numerical fitting result. Saved calibration
-validation is described under persistence below. Reference changes
-are still detected from rounded field values as described under lifecycle,
-so separate captures with identical values remain indistinguishable.
+validation is described under persistence below. Each successful ambient
+capture gets its own reference ID, even when two captured vectors are identical.
+A separate selection revision prevents an in-flight lookup from overriding
+the user's choice of a matching position.
 
 Saves take their snapshot after acquiring the save lock. If calibration changes
 during the temporary-file write, the obsolete snapshot is discarded and the
@@ -672,19 +626,17 @@ instances writing the same file.
 Tumble fitting and coil fitting run outside their state locks. Live position
 solving and logging still run on the acquisition thread; CSV writes/flushes
 hold the log lock. Other Python threads can also compete for interpreter time.
-There is no real-time or nonblocking acquisition guarantee. The locator guards
-above do not provide an application-wide transaction: correction/model
-compatibility, identifiers for saved setups and cross-object
-coordination still have the limitations recorded in the review and next steps.
+The application checks that fields and models share saved map and correction IDs.
+The acquisition, web, and recording work share the Python process and have no
+real-time scheduling guarantee.
 
 Drivers retry `OSError` after `I2C_RETRY_DELAY_S` (0.5 seconds). On ICM reopening, both trackers
 keep their reference and previous orientation, clear their orientation histories
 and sample blocks, and request a minimum tilt correction from the next accel
 reading. Heading motion during the outage is unobservable. The last position estimate
-is retained. If the board moved while disconnected, return it to home in the
-reference orientation and click **Measure reference field at sensor home**. Connection messages
-appear in the sensor status text;
-there is no large history banner or dedicated dismissible reconnect warning. MMC-only reconnects
+is retained. If the board moved while disconnected, switch the coil off
+and measure ambient again to recover orientation. The page shows a dismissible
+reconnect warning. MMC-only reconnects
 do not reset the MMC tracker. An ordinary IMU step longer than `MAX_GAP_S` is
 counted and skipped for integration, without recovering the motion that was not measured.
 
@@ -730,7 +682,7 @@ available, such as a missing fresh magnetic reading or reference field.
 | `data/calibration/earth_cancel_offset.json` and `earth_cancel_mmc_offset.json` | Per-sensor offset in scaled units, gains, and bias at the last saved tumble |
 | `data/calibration/earth_cancel_tumble_log.json` and `earth_cancel_mmc_tumble_log.json` | Per-sensor raw magnetic points and result from the last saved attempt; not the per-reading orientation/timestamp history |
 | `data/calibration/mmc_mounting.json` | MMC axis mapping; tracked in git, retained by sensor reset |
-| `data/calibration/coil_cal.json` | Entered home, entered positions, field differences, reading variation, fitted model/checks; old files without home need coordinate conversion through Save sensor home coordinates |
+| `data/calibration/coil_cal.json` and PCB endpoint `coil.json` | Map frame, entered positions, absolute field vectors, reading variation, and fitted model |
 | `data/logs/<start>/raw.csv` | Every ICM loop reading in board axes without software offset removal; fresh AK values or blanks, consumed MMC values in chip axes and their ages |
 | `samples.csv` | Rounded estimates at the ICM display-update rate, position coordinates, orientation, and history/ambiguity flags; cached MMC values can repeat; columns and row formatting live in `recording/schema.py` |
 | `info.json` | Tracker/locator status at log start, not a complete configuration or history of subsequent changes |
@@ -748,8 +700,7 @@ rejected. Sensor axis scale multipliers must be positive. Mounting matrices must
 have three unit, perpendicular rows within a `1e-5` dot-product tolerance;
 rotations and reflections are accepted because the existing mounting fit
 supports both. Coil strength must be nonzero, its half-length must be within
-the fitter's 0.2-6 cm bounds, and the saved home must meet the existing 3 cm
-minimum distance. The model field and sensitivity at home must be finite.
+the fitter's 0.2-6 cm bounds.
 Measurement variation and check distances must be nonnegative; unavailable
 check distances can be null. These structural checks do not prove physical
 accuracy, environmental uniformity, or compatibility with current corrections.
@@ -758,9 +709,9 @@ Missing files are a normal first run. A malformed or unreadable file is left
 untouched and ignored as a whole: sensor corrections return to their defaults,
 mounting remains unknown, or coil tracking remains unconfigured. Startup exposes
 the reason in the relevant sensor or position status message. Older sensor
-files missing bias/gains retain zero/unit defaults; older coil files missing
-home retain their explicit home-relative conversion workflow. File formats
-have no schema version or shared setup identifier yet.
+files missing bias/gains retain zero/unit defaults. Older reference-relative
+coil files are left untouched and cannot be used with the absolute-field
+solver. Current coil files use format version 2 and a saved map frame.
 
 Sensor correction, mounting, last-tumble log and coil saves use complete-file
 replacement. Serialization rejects nonfinite JSON numbers before replacement;
@@ -774,6 +725,11 @@ Delivery depends on scheduling and client speed. Each new connection starts
 at sequence zero and receives retained history; there are no SSE IDs or
 `Last-Event-ID` recovery. The browser plots samples using arrival time, not
 acquisition time. Its field drawing reimplements the coil equation for display.
+
+The tracker serves the bench diagrams and original Capstone PNG from
+`docs/assets/`. The field and position canvases use the original PNG for the
+top of the moving PCB. The placement SVG embeds the same PNG so the board
+render also appears when the diagram is opened on its own.
 
 ## Verification
 

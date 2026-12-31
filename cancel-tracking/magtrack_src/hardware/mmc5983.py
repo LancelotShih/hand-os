@@ -13,6 +13,7 @@ from magtrack_src.config import MMC_BANDWIDTH_HZ
 
 XOUT0, STATUS, CTRL0, CTRL1, PRODUCT_ID = 0x00, 0x08, 0x09, 0x0A, 0x2F
 EXPECTED_ID = 0x30
+SET_AXES_HANDEDNESS = -1  # MEMSIC Rev A, pages 9 and 20
 M_DONE = 0x01                                 # STATUS
 TM_M, SET, RESET = 0x01, 0x08, 0x10           # CTRL0; these clear themselves
 SW_RESET = 0x80                               # CTRL1

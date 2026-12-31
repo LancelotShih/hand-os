@@ -85,6 +85,46 @@ class LocatorLifecycle(unittest.TestCase):
         self.assertIsNone(self.locator.coil)
         self.assertEqual(json.loads(self.path.read_text())["points"], [])
 
+    def test_edit_is_saved_while_the_replacement_model_is_still_fitting(self):
+        entered, release = threading.Event(), self.event()
+
+        def fitting(*_):
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return self.model
+
+        revision = self.locator.status()["points_revision"]
+        with patch("magtrack_src.position.locate.threading.Thread", side_effect=self.make_thread), \
+             patch("magtrack_src.position.locate.fit_coil", side_effect=fitting), \
+             patch("magtrack_src.position.locate.check_points", return_value=[0] * 4), \
+             patch("magtrack_src.position.locate.left_out_check", return_value=[0] * 4):
+            self.locator.edit_point(0, (-2, -10, 1), revision)
+            self.assertTrue(entered.wait(5))
+            saved = json.loads(self.path.read_text())
+            self.assertTrue(self.locator.status()["fitting"])
+            self.assertEqual(saved["points"][0]["position"], [-2, -10, 1])
+            self.assertEqual(saved["points"][0]["coil_field_ut"], list(self.original_points[0].coil_field_ut))
+            self.assertIsNone(saved["coil"])
+
+            release.set()
+            self.threads[-1].join(5)
+        self.assertEqual(json.loads(self.path.read_text())["coil"], self.model.as_dict())
+
+    def test_restarts_an_unfinished_fit_from_saved_measurements(self):
+        self.locator.coil = None
+        self.locator._lookup = None
+        self.locator._save()
+        reopened = Locator(self.path)
+        with patch("magtrack_src.position.locate.threading.Thread", side_effect=self.make_thread), \
+             patch("magtrack_src.position.locate.fit_coil", return_value=self.model) as fit, \
+             patch("magtrack_src.position.locate.check_points", return_value=[0] * 4), \
+             patch("magtrack_src.position.locate.left_out_check", return_value=[0] * 4):
+            reopened.resume_pending_fit()
+            self.threads[-1].join(5)
+        fit.assert_called_once()
+        self.assertEqual(reopened.points, self.original_points)
+        self.assertEqual(reopened.coil, self.model)
+
     def test_clear_discards_a_running_fit_and_resets_fitting_status(self):
         entered, release = threading.Event(), self.event()
         def fitting(*_):

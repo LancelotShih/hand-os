@@ -6,13 +6,16 @@ from position. Older reference-relative files are never reinterpreted.
 
 import threading
 from pathlib import Path
+from uuid import uuid4
 
 from magtrack_src.config import (LOCATE_CENTER_SLACK_CM, LOCATE_MAX_MISMATCH_UT, LOCATE_MIN_POINTS,
-                                LOCATE_POINT_SAMPLES, LOCATE_POINT_MAX_SPREAD_UT, LOCATE_RANGE_CM)
+                                LOCATE_POINT_SAMPLES, LOCATE_POINT_MAX_SPREAD_UT, LOCATE_RANGE_CM,
+                                LOCATE_PREVIEW_HALF_LENGTH_CM, LOCATE_PREVIEW_STRENGTH_UT_CM2,
+                                LOCATE_PREVIEW_START_CM, LOCATE_PREVIEW_MISMATCH_UT)
 from magtrack_src.geometry.vectors import norm, sub
 from magtrack_src.orientation.map_frame import validate_frame
 from magtrack_src.persistence import read_json_object, temporary_json
-from magtrack_src.position.coil_model import Coil, mm_per_ut
+from magtrack_src.position.coil_model import Coil, mm_per_ut, scale_vector
 from magtrack_src.position.coil_fit import fit_coil, least_squares
 from magtrack_src.position.field_lookup import FieldLookup
 from magtrack_src.position.position_solver import check_points, left_out_check, solve
@@ -21,10 +24,11 @@ from magtrack_src.validation import finite_number, vector3
 
 
 class Locator:
-    def __init__(self, path=None):
+    def __init__(self, path=None, *, preview=False):
         self._lock = threading.Lock()
         self._save_lock = threading.Lock()
         self._revision = 0
+        self._points_revision = uuid4().hex
         self._reference_id = None
         self._selection_revision = 0
         self._seen_references = set()
@@ -38,7 +42,37 @@ class Locator:
         self._capture = None
         self._last = None
         self._choices = []
+        self._preview_lookup = None
+        self._preview_polarity = 1
         self._load()
+        if preview:
+            provisional = Coil((0, 0, 0), (LOCATE_PREVIEW_STRENGTH_UT_CM2, 0, 0),
+                               LOCATE_PREVIEW_HALF_LENGTH_CM)
+            self._preview_lookup = FieldLookup(provisional, LOCATE_RANGE_CM, spacing_cm=2.0)
+
+    def correct_saved_field_polarity(self, correction_ids):
+        """At startup, rebase a matching map onto the corrected magnetic sign."""
+        if self.frame is None or self.frame["correction_id"] not in correction_ids:
+            return
+        new_id = correction_ids[self.frame["correction_id"]]
+        self.frame = {**self.frame, "correction_id": new_id,
+                      "ambient_field": scale_vector(self.frame["ambient_field"], -1)}
+        self.points = [point._replace(coil_field_ut=scale_vector(point.coil_field_ut, -1))
+                       for point in self.points]
+        if self.coil is not None:
+            self.coil = Coil(self.coil.center, scale_vector(self.coil.s, -1), self.coil.half_length)
+            self._lookup = FieldLookup(self.coil, LOCATE_RANGE_CM)
+
+    def resume_pending_fit(self):
+        """Restart a saved fit after loading the frame and sensor polarity."""
+        with self._lock:
+            distinct = len({point.position_cm for point in self.points})
+            if self.frame is not None and self.coil is None and not self.fitting and distinct >= LOCATE_MIN_POINTS:
+                self._start_fit()
+
+    def has_empty_map(self):
+        with self._lock:
+            return not self._legacy and not self.points and self.coil is None and self._capture is None
 
     def configure_frame(self, frame):
         frame = validate_frame(frame)
@@ -86,14 +120,22 @@ class Locator:
             if self._capture is not None:
                 self._capture_step(field)
             lookup, coil, previous = self._lookup, self.coil, self._last
+            preview = lookup is None and self._preview_lookup is not None
+            target, tolerance = field, LOCATE_MAX_MISMATCH_UT
+            if preview:
+                lookup, coil = self._preview_lookup, self._preview_lookup.coil
+                target = scale_vector(field, self._preview_polarity)
+                tolerance = LOCATE_PREVIEW_MISMATCH_UT
+                if previous is None:
+                    previous = (LOCATE_PREVIEW_START_CM, 0, 0)
             revision, reference_id = self._revision, self._reference_id
             selection_revision = self._selection_revision
         if lookup is None or coil is None:
             return invalid("No coil model is ready. Record fields at measured positions, or wait for the model and lookup table.")
         try:
-            matches = lookup.matches(field, LOCATE_MAX_MISMATCH_UT, previous)
+            matches = lookup.matches(target, tolerance, previous)
             matches = [(vector3(p, "position"), finite_number(miss, "field mismatch")) for p, miss in matches
-                       if 0 <= miss <= LOCATE_MAX_MISMATCH_UT]
+                       if 0 <= miss <= tolerance]
         except (ValueError, OverflowError, ZeroDivisionError):
             return invalid("The position calculation produced invalid numbers. Waiting for a valid reading.")
         with self._lock:
@@ -102,6 +144,8 @@ class Locator:
                 return invalid("Calibration or ambient measurement changed during lookup. Waiting for a new reading.")
             if not matches:
                 self._choices = []
+                if preview:
+                    return invalid("The field does not match the preview coil. Check the coil axis or flip preview polarity.")
                 return invalid("No position matches the measured coil field within the allowed tolerance.")
             if previous is None and len(matches) > 1:
                 self._choices = [p for p, _ in matches]
@@ -119,11 +163,13 @@ class Locator:
         except (ValueError, OverflowError):
             return invalid("The position calculation produced invalid sensitivity or distance.")
         ambiguous = len(matches) > 1
-        alternatives = [list(candidate) for candidate, _ in matches
+        alternatives = [candidate for candidate, _ in matches
                         if norm(sub(candidate, p)) > 0.5]
         history = ambiguous or sensitivity > 4.0
         warning = None
-        if ambiguous:
+        if ambiguous and preview:
+            warning = "Preview follows the starting side and movement history."
+        elif ambiguous:
             warning = (f"AMBIGUOUS FIELD: {len(matches)} candidate positions match this reading. "
                        "The displayed position is selected using the previous estimate; "
                        "this measurement alone does not distinguish them.")
@@ -132,21 +178,29 @@ class Locator:
                        "the estimate may be unstable.")
         result = {"position": [round(v, 2) for v in p], "from_coil_cm": round(distance, 1),
                   "mismatch_ut": round(miss, 2), "mm_per_ut": round(min(sensitivity, 999.0), 1),
-                  "ambiguous": ambiguous, "alternatives": alternatives,
+                  "ambiguous": ambiguous, "alternatives": [list(candidate) for candidate in alternatives],
                   "history_based": history, "reconnect_warning": bool(sample.get("reconnect_warning")),
-                  "warning": warning}
+                  "warning": warning, "preview": preview}
         with self._lock:
             if (revision != self._revision or reference_id != self._reference_id or
                 selection_revision != self._selection_revision):
                 return invalid("Calibration or ambient measurement changed during lookup. Waiting for a new reading.")
-            self._last, self._choices = p, []
+            self._last, self._choices = p, alternatives
         return result
+
+    def flip_preview_polarity(self):
+        with self._lock:
+            if self._preview_lookup is None or self.coil is not None:
+                raise ValueError("Preview polarity is available while the default coil model is in use.")
+            self._preview_polarity *= -1
+            self._selection_revision += 1
+            self._last, self._choices = None, []
 
     def choose_position(self, position, reference_id):
         p = vector3(position, "selected position")
         with self._lock:
             if reference_id != self._reference_id or not self._choices:
-                raise ValueError("The starting choices changed. Hold still and select a current matching position.")
+                raise ValueError("The matching choices changed. Hold still and select a current matching position.")
             nearest = min(self._choices, key=lambda q: norm(sub(p, q)))
             if norm(sub(p, nearest)) > 1.0:
                 raise ValueError("That position no longer matches the current reading. Hold still and choose again.")
@@ -189,6 +243,23 @@ class Locator:
         with self._lock:
             self._capture = None
 
+    def edit_point(self, index, position, points_revision):
+        """Change the saved coordinates while retaining the captured field."""
+        p = vector3(position, "measurement position")
+        with self._lock:
+            if points_revision != self._points_revision or type(index) is not int or not 0 <= index < len(self.points):
+                raise ValueError("The measurements changed. Open the point again before editing it.")
+            if self._capture is not None:
+                raise ValueError("Finish or cancel the current field recording before editing a point.")
+            existing = self.points[index]
+            if p == existing.position_cm:
+                return
+            self.points[index] = existing._replace(position_cm=p)
+            self.message = None
+            self._start_fit(save_without_fit=False)
+        # Persist the correction even if the replacement model is still fitting.
+        self._save()
+
     def remove_point(self, index):
         with self._lock:
             if not 0 <= index < len(self.points):
@@ -202,6 +273,7 @@ class Locator:
             self._selection_revision += 1
             self._capture, self._last, self.coil, self._lookup = None, None, None, None
             self.points, self.checks, self._choices = [], [], []
+            self._points_revision = uuid4().hex
             self.fitting, self._legacy = False, False
             self.message = None
             if new_frame:
@@ -210,14 +282,16 @@ class Locator:
             self._seen_references.clear()
         self._save()
 
-    def _start_fit(self):
+    def _start_fit(self, *, save_without_fit=True):
         self._revision += 1
+        self._points_revision = uuid4().hex
         self.coil, self._lookup, self._last, self._choices = None, None, None, []
         self.checks = []
         points = [(point.position_cm, point.coil_field_ut) for point in self.points]
-        if len(points) < LOCATE_MIN_POINTS:
+        if len({p for p, _ in points}) < LOCATE_MIN_POINTS:
             self.fitting = False
-            self._save_later()
+            if save_without_fit:
+                self._save_later()
             return
         self.fitting = True
         threading.Thread(target=self._fit, args=(points, self._revision), daemon=True).start()
@@ -240,6 +314,7 @@ class Locator:
                 return
             self._revision += 1
             self.coil, self._lookup, self.checks, self.message = coil, lookup, checks, message
+            self._last, self._choices = None, []
             self.fitting = False
         self._save()
 
@@ -312,6 +387,10 @@ class Locator:
                 raise ValueError("checks must correspond to measurements")
             if (points or coil) and frame is None:
                 raise ValueError("saved coil data needs its map axes")
+            distinct = len({point.position_cm for point in points})
+            if coil and len(points) > distinct and distinct < LOCATE_MIN_POINTS:
+                coil, parsed = None, []
+                self.message = f"Saved fit needs {LOCATE_MIN_POINTS} distinct positions. Kept all recorded measurements."
             lookup = FieldLookup(coil, LOCATE_RANGE_CM) if coil else None
             self.frame, self.points, self.coil, self.checks, self._lookup = frame, points, coil, parsed, lookup
         except FileNotFoundError:
@@ -323,11 +402,20 @@ class Locator:
         with self._lock:
             checks = self.checks if len(self.checks) == len(self.points) else [(None, None)] * len(self.points)
             coil = self.coil
-            return {"frame_id": self.frame["id"] if self.frame else None, "reference_id": self._reference_id,
+            preview_polarity = None
+            if coil is None and self._preview_lookup is not None:
+                preview_polarity = self._preview_polarity
+                nominal = self._preview_lookup.coil
+                coil = Coil(nominal.center, scale_vector(nominal.s, preview_polarity), nominal.half_length)
+            return {"preview_polarity": preview_polarity,
+                    "frame_id": self.frame["id"] if self.frame else None, "reference_id": self._reference_id,
                     "legacy_calibration": self._legacy,
                     "points": [{"position": list(p.position_cm), "spread_ut": p.max_field_deviation_ut,
                                 "off_mm": c[0], "left_out_mm": c[1]} for p, c in zip(self.points, checks)],
-                    "min_points": LOCATE_MIN_POINTS, "capturing": self._capture is not None,
+                    "points_revision": self._points_revision,
+                    "min_points": LOCATE_MIN_POINTS,
+                    "distinct_points": len({p.position_cm for p in self.points}),
+                    "capturing": self._capture is not None,
                     "capture_done": len(self._capture[1]) / LOCATE_POINT_SAMPLES if self._capture else 0,
                     "fitting": self.fitting, "message": self.message, "range_cm": LOCATE_RANGE_CM,
                     "center_slack_cm": LOCATE_CENTER_SLACK_CM,

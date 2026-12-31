@@ -7,11 +7,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from magtrack_src.calibration.store import CalibrationFile
+from magtrack_src.calibration.mounting import with_handedness
+from magtrack_src.calibration.store import CalibrationFile, correction_id
+from magtrack_src.geometry.vectors import norm, sub
+from magtrack_src.hardware.mmc5983 import SET_AXES_HANDEDNESS
 from magtrack_src.persistence import temporary_json, write_json_atomic
 from magtrack_src.position.coil_model import Coil
 from magtrack_src.position.locate import Locator
-from tests.test_home_free_tracking import FRAME
+from tests.test_home_free_tracking import FRAME, reading
 
 
 IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
@@ -157,6 +160,52 @@ class SavedCalibration(unittest.TestCase):
         self.assertEqual(locator.checks, [(0.1, None)])
         locator._save()
         self.assertEqual(json.loads(self.path.read_text()), data)
+
+    def test_mmc_polarity_upgrade_preserves_saved_xyz_and_relabels_coil_poles(self):
+        data = self.coil_data()
+        offset, gains = (1.0, 2.0, 3.0), (1.0, 1.0, 1.0)
+        corrected_axes = with_handedness(IDENTITY, SET_AXES_HANDEDNESS)
+        old_id = correction_id(offset, gains, IDENTITY, True)
+        new_id = correction_id(offset, gains, corrected_axes, True)
+        data["frame"]["correction_id"] = old_id
+        self.write(self.path, data)
+        original_file = self.path.read_bytes()
+        loc = Locator(self.path)
+        old_coil = loc.coil
+
+        loc.correct_saved_field_polarity({old_id: new_id})
+        self.assertEqual(loc.frame["id"], FRAME["id"])
+        self.assertEqual(loc.frame["gravity"], tuple(FRAME["gravity"]))
+        self.assertEqual(loc.frame["ambient_field"], tuple(-v for v in FRAME["ambient_field"]))
+        self.assertEqual(loc.frame["correction_id"], new_id)
+        self.assertEqual(loc.points[0].position_cm, (2, -12, 1))
+        self.assertEqual(loc.points[0].coil_field_ut, (-1, -2, -3))
+        self.assertEqual(loc.status()["coil"]["north_pole"], [0, -old_coil.half_length, 0])
+
+        loc.correct_saved_field_polarity({old_id: new_id})
+        self.assertEqual(loc.points[0].coil_field_ut, (-1, -2, -3))
+        position = (2, -12, 1)
+        reversed_field = tuple(-v for v in old_coil.field(position))
+        sample = reading(reversed_field, correction_id=new_id)
+        loc.update(sample)
+        loc.choose_position(position, sample["reference_id"])
+        self.assertLess(norm(sub(loc.update(sample)["position"], position)), 0.01)
+        self.assertEqual(self.path.read_bytes(), original_file)
+
+    def test_repeated_positions_keep_measurements_but_disable_a_saved_fit(self):
+        data = self.coil_data()
+        second = {**data["points"][0], "position": [2, 12, 1]}
+        data["points"] = [data["points"][0], second] * 2
+        data["checks"] = []
+        self.write(self.path, data)
+        original_file = self.path.read_bytes()
+        loc = Locator(self.path, preview=True)
+        self.assertIsNone(loc.coil)
+        self.assertEqual(len(loc.points), 4)
+        self.assertEqual(loc.status()["distinct_points"], 2)
+        self.assertEqual(loc.status()["preview_polarity"], 1)
+        self.assertIn("distinct positions", loc.message)
+        self.assertEqual(self.path.read_bytes(), original_file)
 
     def test_old_reference_relative_data_is_not_reinterpreted_or_overwritten(self):
         data = {"home": [0, -13, 1], "points": [{"position": [1, 2, 3], "error": [4, 5, 6]}]}

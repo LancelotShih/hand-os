@@ -12,8 +12,8 @@ from magtrack_src.calibration.mounting import (determinant, mean_ambient_field, 
 from magtrack_src.calibration.store import CalibrationFile
 from magtrack_src.recording.compare import NOISE_WINDOW_S, compare, noise_ut, report, still_stretches, verdict
 from magtrack_src.recording.data_log import DataLog
-from magtrack_src.geometry.vectors import mat_vec, norm, quat_conj, quat_rotate
-from magtrack_src.hardware.mmc5983 import COUNTS_PER_UT, counts, field_ut
+from magtrack_src.geometry.vectors import mat_vec, norm, quat_conj, quat_rotate, sub
+from magtrack_src.hardware.mmc5983 import COUNTS_PER_UT, SET_AXES_HANDEDNESS, counts, field_ut
 from magtrack_src.hardware.mmc_loop import MmcReader
 from magtrack_src.tracking.pair import Pair
 from tests.sim.sim_board import AMBIENT_FIELD, GYRO_BIAS, OFFSET, SimBoard
@@ -112,6 +112,14 @@ class Mounting(unittest.TestCase):
         self.assertGreater(determinant(fit["axes"]), 0)
         self.assertLess(turned_deg(fit["axes"], backwards), 0.3)
         self.assertLess(fit["spread_ut"], 1.0)
+
+    def test_mmc_handedness_recovers_the_physical_field_sign(self):
+        points, quats = self.tumble(MIRRORED)
+        fit = fit_axes(points, quats, SET_AXES_HANDEDNESS)
+        self.assertLess(determinant(fit["axes"]), 0.0)
+        self.assertLess(turned_deg(fit["axes"], MIRRORED), 0.3)
+        recovered = mean_ambient_field(fit["axes"], points, quats)
+        self.assertLess(norm(sub(recovered, AMBIENT_FIELD)), 0.2)
 
     def test_backwards_and_forwards_score_the_same(self):
         points, quats = self.tumble(QUARTER_TILTED)

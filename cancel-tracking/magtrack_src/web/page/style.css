@@ -72,6 +72,10 @@ th:first-child, td:first-child { text-align:left; }
 #poscard h2 { display:inline; font-size:17px; margin:0; }
 #poscard h3 { font-size:15px; margin:14px 0 6px; }
 .hint { color:var(--dim); font-size:13px; }
+.mapguide { margin:10px 0; padding:8px 10px; border:1px solid var(--line); border-radius:6px; }
+.mapguide summary { cursor:pointer; font-weight:600; }
+.mapguide img { display:block; width:100%; max-width:480px; height:auto; margin-top:8px; }
+.mapguide a { color:var(--trace); }
 .posgrid { display:grid; gap:16px; grid-template-columns:minmax(0,3fr) minmax(0,2fr); margin-top:8px; }
 #posview { aspect-ratio:4/3; cursor:grab; touch-action:none; margin-bottom:8px; }
 #posview:active { cursor:grabbing; }
@@ -89,7 +93,12 @@ th:first-child, td:first-child { text-align:left; }
 #calcancel { display:none; }
 #calstatus { min-height:1.4em; }
 #coilsummary { margin:8px 0; }
-button.remove { padding:0 8px; }
+.point-actions { white-space:nowrap; }
+.point-actions button { padding:0 8px; }
+.point-actions button + button { margin-left:6px; }
+#caledit { border:1px solid var(--line); border-radius:6px; margin:8px 0; padding:8px 10px; }
+#caledit .calentry { margin-top:6px; }
+#calediterror { color:var(--bad); margin:0; }
 #posfield { font:inherit; font-size:13px; padding:5px 6px; border:1px solid var(--line); border-radius:6px;
             background:var(--card); color:var(--ink); }
 @media (max-width:820px) { .posgrid { grid-template-columns:minmax(0,1fr); } }

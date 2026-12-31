@@ -5,11 +5,13 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from magtrack_src.config import LOCATE_PREVIEW_HALF_LENGTH_CM, LOCATE_PREVIEW_STRENGTH_UT_CM2
 from magtrack_src.geometry.vectors import norm, quat_angle_deg, quat_conj, quat_mul, quat_rotate, sub
 from magtrack_src.orientation.map_frame import align_vectors
 from magtrack_src.position.coil_model import Coil
 from magtrack_src.position.field_lookup import FieldLookup
 from magtrack_src.position.locate import Locator
+from magtrack_src.position.measurements import CoilCalibrationMeasurement
 from magtrack_src.tracking.pair import Pair
 from magtrack_src.tracking.tracker import IDENTITY, Tracker
 from tests.sim.sim_board import AMBIENT_FIELD, GYRO_BIAS, OFFSET, SimBoard, axis_quat
@@ -100,6 +102,22 @@ class AbsoluteLookup(unittest.TestCase):
         self.assertTrue(result["history_based"])
         self.assertIn("AMBIGUOUS", result["warning"])
 
+    def test_can_switch_fitted_tracking_to_a_current_alternate(self):
+        loc, p = self.locator(), (4, -11, 3)
+        sample = reading(MODEL.field(p))
+        loc.update(sample)
+        loc.choose_position(p, sample["reference_id"])
+        loc.update(sample)
+
+        other = MODEL.mirror(p)
+        self.assertTrue(any(norm(sub(candidate, other)) < 0.01
+                            for candidate in loc.status()["candidates"]))
+        loc.choose_position(other, sample["reference_id"])
+        result = loc.update(sample)
+        self.assertLess(norm(sub(result["position"], other)), 0.01)
+        self.assertTrue(any(norm(sub(candidate, p)) < 0.01
+                            for candidate in loc.status()["candidates"]))
+
     def test_no_match_does_not_publish_a_closest_position(self):
         loc = self.locator()
         loc._last = (4, -11, 3)
@@ -144,6 +162,32 @@ class AbsoluteLookup(unittest.TestCase):
         # Just beyond north the field leaves the pole; near south it enters it.
         self.assertGreater(MODEL.field((0, 3.2, 0))[1], 0)
         self.assertGreater(MODEL.field((0, -3.2, 0))[1], 0)
+
+
+class CoilPreview(unittest.TestCase):
+    def test_preview_starts_on_positive_x_and_tracks_motion_before_mapping(self):
+        locator = Locator(preview=True)
+        locator.configure_frame(FRAME)
+        default_coil = Coil((0, 0, 0), (LOCATE_PREVIEW_STRENGTH_UT_CM2, 0, 0), LOCATE_PREVIEW_HALF_LENGTH_CM)
+        for position in ((12, 1, 0), (10, 2, 2)):
+            result = locator.update(reading(default_coil.field(position)))
+            self.assertTrue(result["preview"])
+            self.assertLess(norm(sub(result["position"], position)), 0.5)
+        self.assertIsNone(locator.coil)
+        self.assertEqual(locator.status()["points"], [])
+        self.assertEqual(locator.status()["preview_polarity"], 1)
+
+        alternate = locator.status()["candidates"][0]
+        locator.choose_position(alternate, "ambient-1")
+        result = locator.update(reading(default_coil.field(position)))
+        self.assertTrue(result["preview"])
+        self.assertLess(norm(sub(result["position"], default_coil.mirror(position))), 0.5)
+        self.assertEqual(locator.status()["preview_polarity"], 1)
+
+        locator.flip_preview_polarity()
+        self.assertEqual(locator.status()["coil"]["axis"], [-1, 0, 0])
+        opposite = tuple(-v for v in default_coil.field(position))
+        self.assertLess(norm(sub(locator.update(reading(opposite))["position"], position)), 0.5)
 
 
 class CoilOffWorkflow(unittest.TestCase):
@@ -234,9 +278,36 @@ class CoilOffWorkflow(unittest.TestCase):
                 if center == OFFSET:
                     original_frame = locator.frame
                     self.assertTrue(tracker.status()["ambient_ready"])
+                    locator.points.append(CoilCalibrationMeasurement((10, 0, 0), (20, 2, 1), 0.1))
 
         self.assertEqual(locator.frame, original_frame)
+        self.assertEqual(len(locator.points), 1)
         self.assertTrue(tracker.status()["map_needs_rebuild"])
         self.assertIsNone(sample["locate"]["position"])
         with self.assertRaises(ValueError):
             pair.coil_power(True)
+
+    def test_stale_empty_map_is_replaced_by_a_successful_ambient_capture(self):
+        tracker = Tracker(OFFSET, GYRO_BIAS, require_coil_off=True)
+        locator = Locator(preview=True)
+        pair = Pair(tracker, locator=locator)
+        board = SimBoard(pair)
+        pair.capture_ambient(True)
+        board.still(0.5)
+        previous_frame = locator.frame
+        self.assertIsNotNone(previous_frame)
+
+        pair.capture_ambient(True)
+        board.still(0.5)
+        self.assertEqual(locator.frame, previous_frame)
+
+        pair.toggle_calibration("icm")
+        pair.capture_ambient(True)
+        board.still(0.5)
+        self.assertNotEqual(locator.frame["id"], previous_frame["id"])
+        self.assertEqual(locator.frame, tracker.map_frame())
+        self.assertTrue(tracker.status()["ambient_ready"])
+        self.assertFalse(tracker.status()["map_needs_rebuild"])
+        pair.coil_power(True)
+        self.assertTrue(tracker.status()["coil_on"])
+        self.assertEqual(locator.status()["preview_polarity"], 1)

@@ -10,6 +10,8 @@ import urllib.request
 from unittest.mock import Mock, patch
 
 from magtrack_src.config import I2C_RETRY_DELAY_S
+from magtrack_src.position.locate import Locator
+from magtrack_src.position.measurements import CoilCalibrationMeasurement
 from magtrack_src.recording.data_log import DataLog
 from magtrack_src.web.feed import Feed
 from magtrack_src.tracking.pair import Pair
@@ -36,8 +38,9 @@ class Server(unittest.TestCase):
     def get(self, path):
         return urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}", timeout=3).read()
 
-    def post(self, path):
-        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", method="POST", data=b"")
+    def post(self, path, body=None):
+        data = json.dumps(body).encode() if body is not None else b""
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", method="POST", data=data)
         return json.load(urllib.request.urlopen(req, timeout=3))
 
     def test_every_page_file_is_served_and_linked(self):
@@ -93,6 +96,22 @@ class Server(unittest.TestCase):
         self.assertEqual(state["capturing"], "earth")
         self.assertIn("orientation_quat", state)
         self.assertEqual(state["pass_ut"], 5.0)
+
+    def test_edit_measurement_coordinates_rejects_a_stale_selection(self):
+        locator = Locator()
+        self.server.tracker.locator = locator
+        point = CoilCalibrationMeasurement((1, 2, 3), (12, 22, 35), 0.5)
+        locator.points.append(point)
+        state = json.loads(self.get("/state"))["locate"]
+        edit = {"index": 0, "points_revision": state["points_revision"], "x": 5, "y": 2, "z": 3}
+        self.assertTrue(self.post("/locate/edit", edit)["ok"])
+        self.assertEqual(locator.points, [point._replace(position_cm=(5, 2, 3))])
+
+        edit["x"] = 7
+        result = self.post("/locate/edit", edit)
+        self.assertFalse(result["ok"])
+        self.assertIn("measurements changed", result["error"])
+        self.assertEqual(locator.points[0].position_cm, (5, 2, 3))
 
     def test_zero_is_gone(self):
         with self.assertRaises(urllib.error.HTTPError):

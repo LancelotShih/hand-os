@@ -141,8 +141,9 @@ def fit_coil(points, slack_cm=LOCATE_CENTER_SLACK_CM, grid_cm=LOCATE_CENTER_GRID
     """The coil that best explains ``points``: ``[(position, error), ...]``,
     positions in cm from the coil's center, coil fields in uT in saved map axes.
     These are ambient-subtracted fields in the saved hardware-defined map axes."""
-    if len(points) < LOCATE_MIN_POINTS:
-        raise ValueError(f"A coil model needs at least {LOCATE_MIN_POINTS} position-and-field measurements; {len(points)} are available.")
+    distinct = len({tuple(position) for position, _ in points})
+    if distinct < LOCATE_MIN_POINTS:
+        raise ValueError(f"A coil model needs at least {LOCATE_MIN_POINTS} distinct positions; {distinct} are available.")
     best = None
     for _, c, moment in _coarse_search(points, slack_cm, grid_cm):
         half = 2.0

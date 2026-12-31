@@ -7,14 +7,13 @@ Used by: tracking/pair.py, earth_cancel.py.  Uses: orientation, calibration, tra
 """
 
 import math
-import hashlib
-import json
 import threading
 import uuid
 from collections import deque
 
 from magtrack_src.tracking.reference_capture import ReferenceCapture
 from magtrack_src.calibration.mounting import fit_axes
+from magtrack_src.calibration.store import correction_id
 from magtrack_src.config import (AHRS_BETA, BLOCK_SAMPLES, HISTORY_S, MAG_LATENCY_S, MAX_GAP_S,
                                  RATE_WINDOW_S, TUMBLE_MOTION_SETTLE_S)
 from magtrack_src.geometry.vectors import (angle_deg, mat_vec, norm, quat_angle_deg, quat_between, quat_conj,
@@ -33,13 +32,14 @@ class Tracker:
     def __init__(self, offset=None, bias=(0.0, 0.0, 0.0), store=None, gains=(1.0, 1.0, 1.0),
                  axes=None, fit_mounting=False, block_samples=BLOCK_SAMPLES,
                  use_calibration=True, require_coil_off=True, map_frame=None, gyro_clip_dps=None, adaptive_tilt=False,
-                 tumble_max_turn_dps=None):
+                 tumble_max_turn_dps=None, mounting_handedness=1):
         self._lock = threading.Lock()
         # Controls take this before _lock. Fitting and sensor updates never hold
         # it; applying/saving a result and clearing it must happen in order.
         self._calibration_commit_lock = threading.Lock()
         self._calibration_revision = 0
         self.axes = axes or IDENTITY              # sensor -> board; applied after the offset
+        self._mounting_handedness = mounting_handedness
         self._fit_mounting = fit_mounting         # True: a tumble replaces ``axes``
         self.mounted = axes is not None or not fit_mounting
         self.use_calibration = use_calibration    # False: readings as they came, only ``axes`` applied
@@ -69,6 +69,7 @@ class Tracker:
         self._tumble_rejected_points = 0
         self.tumble_result = None
         self._require_coil_off = require_coil_off
+        self._replace_empty_frame = False
         self._map_frame = validate_frame(map_frame) if map_frame is not None else None
         self._ambient_ready = False
         self._coil_on = False
@@ -210,6 +211,7 @@ class Tracker:
             return
         self._capture = None
         u, q = done
+        replace_empty_frame, self._replace_empty_frame = self._replace_empty_frame, False
         offset = self._offset_now
         corrected = mat_vec(self.axes, sub(u, offset)) if offset is not None else None
         if not self._require_coil_off:
@@ -218,7 +220,7 @@ class Tracker:
         try:
             if corrected is None or not self.mounted:
                 raise ValueError("Complete magnetometer calibration and mounting alignment before measuring the ambient field.")
-            if self._map_frame is None:
+            if self._map_frame is None or (replace_empty_frame and self._map_needs_rebuild()):
                 align_vectors(self._gravity, corrected, self._gravity, corrected)
                 self._map_frame = {"id": uuid.uuid4().hex, "gravity": self._gravity,
                                    "ambient_field": corrected, "correction_id": self._correction_id()}
@@ -250,8 +252,7 @@ class Tracker:
 
     # -- control side --------------------------------------------------------
     def _correction_id(self):
-        data = (self.offset, self.gains, self.axes, self.use_calibration)
-        return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:24]
+        return correction_id(self.offset, self.gains, self.axes, self.use_calibration)
 
     def _map_needs_rebuild(self):
         return self._map_frame is not None and self._map_frame["correction_id"] != self._correction_id()
@@ -276,6 +277,7 @@ class Tracker:
             self.message = "New map: calibrate the sensors if needed, then measure the ambient field with the coil off."
 
     def _invalidate_ambient(self):
+        self._replace_empty_frame = False
         self.reference_field = None
         self._ambient_ready = False
         self._reference_id = None
@@ -287,7 +289,7 @@ class Tracker:
         with self._lock:
             self._reconnect_warning = False
 
-    def capture_reference_field(self, coil_off_confirmed=False):
+    def capture_reference_field(self, coil_off_confirmed=False, *, replace_empty_frame=False):
         """Explicit coil-off capture in the application; generic diagnostic capture otherwise."""
         with self._lock:
             if self._require_coil_off and coil_off_confirmed is not True:
@@ -297,6 +299,7 @@ class Tracker:
             self._ambient_ready = False
             self._coil_on = False
             self.message = None
+            self._replace_empty_frame = replace_empty_frame
             self._capture = ReferenceCapture()
 
     def set_calibration(self, on):
@@ -347,7 +350,7 @@ class Tracker:
             result = fit_tumble(t.points)
             offset = tuple(c * g for c, g in zip(result["center"], result["gains"]))
             centred = [tuple(m * g - o for m, g, o in zip(p, result["gains"], offset)) for p in t.points]
-            result["mounting"] = fit_axes(centred, t.quats)
+            result["mounting"] = fit_axes(centred, t.quats, self._mounting_handedness)
         except ValueError as e:
             result = None
             failure = f"Magnetometer calibration failed: {e}"

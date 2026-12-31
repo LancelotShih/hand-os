@@ -82,15 +82,24 @@
         <p class="hint">Swap or reverse the view and position readout here. Calibration entries still use the saved sensor axes. Display settings do not change calibration.</p>
       </div>
       <div>
+        <div id="positionpreview" class="hint" hidden>
+          <strong>Approximate position preview</strong>
+          <button id="flippolarity" type="button">Flip preview polarity</button>
+        </div>
         <div class="big" id="posxyz">&ndash;</div>
         <dl>
           <dt>Distance from the entered coil center <button class="info" data-info="distanceFromCoilCenter"></button></dt><dd id="posfromcoil">&ndash;</dd>
           <dt>Estimated movement per 1 &micro;T field change <button class="info" data-info="positionChangePerFieldChange"></button></dt><dd id="posprec">&ndash;</dd>
           <dt>Estimated coil field strength <button class="info" data-info="estimatedCoilFieldStrength"></button></dt><dd id="poscoilfield">&ndash;</dd>
         </dl>
-        <div id="positionchoices" aria-label="Matching starting positions"></div>
+        <div id="positionchoices" aria-label="Matching positions"></div>
         <h3>Coil model calibration measurements <button class="info" data-info="coilCalibrationMeasurements"></button></h3>
         <p class="hint">Hold the sensor at a position whose coordinates you measured from the coil center. Enter coordinates in the hardware axes saved at the first coil-off measurement, then record the field with the coil ON. The board may turn; orientation correction accounts for that.</p>
+        <details class="mapguide">
+          <summary>PCB placement and coil polarity guide</summary>
+          <img src="assets/coil-bench-placement.svg" alt="Overhead bench layout with the PCB beyond a coil end and the origin at the coil center">
+          <p class="hint"><a href="assets/sensor-pcb-map-axes.svg">PCB axes and MMC locations</a> · <a href="assets/Capstone_Sensor_PCB.png">Capstone PCB render</a></p>
+        </details>
         <div class="calentry">
           <label>x <input id="calx" type="number" step="0.5" inputmode="decimal"></label>
           <label>y <input id="caly" type="number" step="0.5" inputmode="decimal"></label>
@@ -100,8 +109,20 @@
           <button id="calcancel">Cancel measurement</button>
         </div>
         <div class="hint" id="calstatus"></div>
+        <form id="caledit" hidden>
+          <strong id="caledittitle">Edit coordinates</strong>
+          <div class="calentry">
+            <label>x <input id="caleditx" type="number" step="any" inputmode="decimal" required></label>
+            <label>y <input id="caledity" type="number" step="any" inputmode="decimal" required></label>
+            <label>z <input id="caleditz" type="number" step="any" inputmode="decimal" required></label>
+            <span class="hint">cm in saved map axes</span>
+            <button id="caleditsave" type="submit" class="primary">Save coordinates</button>
+            <button id="caleditcancel" type="button">Cancel edit</button>
+          </div>
+          <p class="hint" id="calediterror" role="status"></p>
+        </form>
         <div class="table-scroll" role="region" tabindex="0" aria-label="Recorded coil-calibration measurements"><table>
-          <thead><tr><th>#</th><th>x</th><th>y</th><th>z</th><th>Position difference using all measurements (mm)<button class="info" data-info="positionDifferenceUsingAllMeasurements"></button></th><th>Position difference with this measurement excluded (mm)<button class="info" data-info="positionDifferenceWithMeasurementExcluded"></button></th><th></th></tr></thead>
+          <thead><tr><th>#</th><th>X</th><th>Y</th><th>Z</th><th>Actions</th></tr></thead>
           <tbody id="calrows"></tbody>
         </table></div>
         <p class="hint" id="coilsummary"></p>

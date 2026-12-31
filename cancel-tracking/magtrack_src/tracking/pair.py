@@ -72,11 +72,13 @@ class Pair:
     def capture_ambient(self, coil_off):
         if coil_off is not True:
             raise ValueError("Confirm that the electromagnet is switched off.")
-        self.icm.capture_reference_field(coil_off_confirmed=True)
-        if self.mmc is not None:
-            self.mmc.capture_reference_field(coil_off_confirmed=True)
-        if self.locator is not None:
-            self.locator.forget_position()
+        with self._setup_lock:
+            empty = self.locator is not None and self.locator.has_empty_map()
+            self.icm.capture_reference_field(coil_off_confirmed=True, replace_empty_frame=empty)
+            if self.mmc is not None:
+                self.mmc.capture_reference_field(coil_off_confirmed=True)
+            if self.locator is not None:
+                self.locator.forget_position()
 
     def coil_power(self, on):
         if not isinstance(on, bool):
@@ -94,10 +96,11 @@ class Pair:
         self.locator.choose_position(position, reference_id)
 
     def capture_point(self, position):
-        status = self.icm.status()
-        if not status["ambient_ready"] or not status["coil_on"]:
-            raise ValueError("Finish the coil-off ambient measurement, then switch the coil on and confirm it before recording.")
-        self.locator.capture_point(position)
+        with self._setup_lock:
+            status = self.icm.status()
+            if not status["ambient_ready"] or not status["coil_on"]:
+                raise ValueError("Finish the coil-off ambient measurement, then switch the coil on and confirm it before recording.")
+            self.locator.capture_point(position)
 
     def new_map(self):
         with self._setup_lock:

@@ -9,22 +9,25 @@ import socket
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from magtrack_src.config import PAGE_DIR, PASS_MIN_TURN_DEG, PASS_UT, TUMBLE_MIN_COVERAGE
+from magtrack_src.config import GUIDE_ASSETS_DIR, PAGE_DIR, PASS_MIN_TURN_DEG, PASS_UT, TUMBLE_MIN_COVERAGE
 
 PAGE_FILES = {
-    "/": ("index.html", "text/html; charset=utf-8"),
-    "/index.html": ("index.html", "text/html; charset=utf-8"),
-    "/style.css": ("style.css", "text/css; charset=utf-8"),
-    "/draw.js": ("draw.js", "text/javascript; charset=utf-8"),
-    "/sides.js": ("sides.js", "text/javascript; charset=utf-8"),
-    "/board_view.js": ("board_view.js", "text/javascript; charset=utf-8"),
-    "/sweep_view.js": ("sweep_view.js", "text/javascript; charset=utf-8"),
-    "/chart.js": ("chart.js", "text/javascript; charset=utf-8"),
-    "/field_view.js": ("field_view.js", "text/javascript; charset=utf-8"),
-    "/display_axes.js": ("display_axes.js", "text/javascript; charset=utf-8"),
-    "/position_view.js": ("position_view.js", "text/javascript; charset=utf-8"),
-    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
-    "/info.js": ("info.js", "text/javascript; charset=utf-8"),
+    "/": (PAGE_DIR / "index.html", "text/html; charset=utf-8"),
+    "/index.html": (PAGE_DIR / "index.html", "text/html; charset=utf-8"),
+    "/assets/coil-bench-placement.svg": (GUIDE_ASSETS_DIR / "coil-bench-placement.svg", "image/svg+xml"),
+    "/assets/sensor-pcb-map-axes.svg": (GUIDE_ASSETS_DIR / "sensor-pcb-map-axes.svg", "image/svg+xml"),
+    "/assets/Capstone_Sensor_PCB.png": (GUIDE_ASSETS_DIR / "Capstone_Sensor_PCB.png", "image/png"),
+    "/style.css": (PAGE_DIR / "style.css", "text/css; charset=utf-8"),
+    "/draw.js": (PAGE_DIR / "draw.js", "text/javascript; charset=utf-8"),
+    "/sides.js": (PAGE_DIR / "sides.js", "text/javascript; charset=utf-8"),
+    "/board_view.js": (PAGE_DIR / "board_view.js", "text/javascript; charset=utf-8"),
+    "/sweep_view.js": (PAGE_DIR / "sweep_view.js", "text/javascript; charset=utf-8"),
+    "/chart.js": (PAGE_DIR / "chart.js", "text/javascript; charset=utf-8"),
+    "/field_view.js": (PAGE_DIR / "field_view.js", "text/javascript; charset=utf-8"),
+    "/display_axes.js": (PAGE_DIR / "display_axes.js", "text/javascript; charset=utf-8"),
+    "/position_view.js": (PAGE_DIR / "position_view.js", "text/javascript; charset=utf-8"),
+    "/app.js": (PAGE_DIR / "app.js", "text/javascript; charset=utf-8"),
+    "/info.js": (PAGE_DIR / "info.js", "text/javascript; charset=utf-8"),
 }
 LOG_FILES = {
     "plot.html": "text/html; charset=utf-8",
@@ -50,8 +53,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path in PAGE_FILES:
-            name, ctype = PAGE_FILES[self.path]
-            self._send((PAGE_DIR / name).read_bytes(), ctype)
+            path, ctype = PAGE_FILES[self.path]
+            self._send(path.read_bytes(), ctype)
         elif self.path == "/state":
             self._send(json.dumps(self._state()).encode(), "application/json")
         elif self.path == "/stream":
@@ -88,7 +91,9 @@ class Handler(BaseHTTPRequestHandler):
                 "/coil/power": lambda b: self.server.tracker.coil_power(b.get("on")),
                 "/locate/choose": lambda b: self.server.tracker.choose_position(xyz(b), b.get("reference_id")),
                 "/locate/point": lambda b: self.server.tracker.capture_point(xyz(b)),
+                "/locate/preview/flip": lambda b: loc.flip_preview_polarity(),
                 "/locate/cancel": lambda b: loc.cancel_capture(),
+                "/locate/edit": lambda b: loc.edit_point(b.get("index"), xyz(b), b.get("points_revision")),
                 "/locate/remove": lambda b: loc.remove_point(int(b.get("index", -1))),
                 "/locate/clear": lambda b: loc.clear_points()}
 

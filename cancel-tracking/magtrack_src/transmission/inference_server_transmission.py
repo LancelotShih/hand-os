@@ -52,7 +52,7 @@ def packet_for_sample(sample, timestamp_ms):
         return None
 
     locate = sample.get("locate")
-    position_cm = locate.get("position") if isinstance(locate, dict) else None
+    position_cm = locate.get("position") if isinstance(locate, dict) and not locate.get("preview") else None
     quat = sample.get("quat")
     if not isinstance(position_cm, (list, tuple)) or not isinstance(quat, (list, tuple)):
         return None

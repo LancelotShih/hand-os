@@ -233,7 +233,7 @@ es.addEventListener("status", e => {
   const now = performance.now() / 1000;
   SIDES.forEach(side => {
     while (side.hist.length && side.hist[0].t < now - HIST_S) side.hist.shift();
-    drawView(side.part("view"), sampleOf(side), orientationQuat);
+    drawView(side.part("view"), sampleOf(side), orientationQuat, state?.sensor_name === "MMC5983MA");
     const s = stateOf(side);
     if (s?.tumbling) {
       drawSweep(side.part("sweep"), s, orientationQuat || [1, 0, 0, 0], side.trail);

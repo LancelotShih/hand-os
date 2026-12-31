@@ -50,15 +50,16 @@ the wrong way, and the error doesn't cancel.
 
 How it's measured: the ambient vector is assumed fixed throughout the tumble. With the right mounting, every tumble
 reading, turned back by the gyro's orientation at that moment, points the same way.
-`fit_axes` tries all 48 quarter-turn layouts, keeps the one where the readings agree
-best, then fine-tunes it to include the tilt.
+`fit_axes` evaluates the quarter-turn layouts with the sensor's required
+handedness, then fine-tunes the best layout to include the tilt.
 
 - **Saved in:** `data/calibration/mmc_mounting.json`. **Clear sensor calibration** keeps
   it, because it's a fact about how the hardware is built. Tumble again only if the
   MMC is remounted.
-- **Backwards ambiguity:** turning can't tell a layout from its exact opposite, so
-  the MMC's captured reference can point the opposite way to the ICM's. Tracking and scores
-  aren't affected.
+- **Field polarity.** Turning alone can't distinguish a layout from its exact
+  opposite. The MMC5983MA's SET-polarity axes are left-handed, so its fitted
+  transform to the ICM frame changes handedness. At load time, older MMC
+  alignments with the opposite overall sign are corrected.
 - **Weak point:** unlike the tumble fit, this trusts the gyro through the whole
   tumble, so orientation-estimation errors affect the result (`docs/critique-2026-11-03.md`, point 6).
 - **Only applied to the MMC.** The current tumble still computes this diagnostic

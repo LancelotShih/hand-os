@@ -8,7 +8,21 @@ const POSITION_GRID_SPACING_CM = 1, POSITION_GRID_LABEL_SPACING_CM = 5;
 const posCamera = {...POS_VIEW_START};
 const posTrail = [];
 let posLatest = null, posState = null, posDrag = null;
-let posOrientationQuat = null, positionGridVisible = false;
+let posOrientationQuat = null, positionGridVisible = false, posIsPCB = false;
+
+async function requestPositionChange(path, body = {}, missingRouteMessage) {
+  const response = await fetch(path, {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
+  });
+  if (response.status === 404) {
+    throw new Error(missingRouteMessage || "This control is unavailable. Reload the page and try again.");
+  }
+  if (!response.headers.get("Content-Type")?.includes("application/json")) {
+    throw new Error("The tracker returned an unexpected response. Reload the page and try again.");
+  }
+  const result = await response.json();
+  if (!response.ok || !result.ok) throw new Error(result.error || "The tracker rejected the request.");
+}
 
 (function controls() {
   const view = $("posview");
@@ -31,22 +45,64 @@ let posOrientationQuat = null, positionGridVisible = false;
   const grid = $("posgridtoggle");
   grid.onchange = () => { positionGridVisible = grid.checked; };
 
-  const send = (path, body) => fetch(path, {method: "POST", headers: {"Content-Type": "application/json"},
-                                            body: JSON.stringify(body || {})})
-    .then(r => r.json()).then(r => { if (!r.ok) $("calstatus").textContent = r.error; });
+  const send = (path, body) => requestPositionChange(path, body)
+    .catch(error => { $("calstatus").textContent = error.message; });
   const xyz = (ids, path) => {
     const v = ids.map(id => parseFloat($(id).value));
     if (v.some(isNaN)) { $("calstatus").textContent = "Enter all three sensor coordinates, x, y and z, in centimeters from the coil center."; return; }
     send(path, {x: v[0], y: v[1], z: v[2]});
   };
   $("calcapture").onclick = () => xyz(["calx", "caly", "calz"], "/locate/point");
+  $("flippolarity").onclick = () => send("/locate/preview/flip");
   $("calcancel").onclick = () => send("/locate/cancel");
   $("calclear").onclick = () => {
-    if (confirm("Delete all recorded coil-calibration measurements and the fitted coil model? Sensor corrections and saved map axes will be kept. Position estimates require a new coil model.")) send("/locate/clear");
+    if (confirm("Delete all recorded coil-calibration measurements and the fitted coil model? Sensor corrections and saved map axes will be kept.")) send("/locate/clear");
+  };
+  const editForm = $("caledit"), editSave = $("caleditsave"), editError = $("calediterror");
+  const editInputs = [$("caleditx"), $("caledity"), $("caleditz")];
+  const editRestartHint = "Restart the tracker and reload the page to enable coordinate editing.";
+  let editing = null;
+  const closeEdit = () => {
+    editForm.hidden = true;
+    editing = null;
+  };
+  $("caleditcancel").onclick = closeEdit;
+  editForm.onsubmit = async e => {
+    e.preventDefault();
+    if (!editing || editSave.disabled) return;
+    if (!editing.points_revision) {
+      editError.textContent = editRestartHint;
+      return;
+    }
+    const [x, y, z] = editInputs.map(input => input.valueAsNumber);
+    if (![x, y, z].every(Number.isFinite)) {
+      editError.textContent = "Enter all three coordinates.";
+      return;
+    }
+    const selection = editing;
+    editSave.disabled = true;
+    editError.textContent = "";
+    try {
+      await requestPositionChange("/locate/edit", {...selection, x, y, z}, editRestartHint);
+      if (editing === selection) closeEdit();
+    } catch (error) {
+      if (editing === selection) editError.textContent = error.message;
+    } finally {
+      editSave.disabled = false;
+    }
   };
   $("calrows").addEventListener("click", e => {
-    const i = e.target.dataset && e.target.dataset.remove;
-    if (i !== undefined) send("/locate/remove", {index: Number(i)});
+    const {remove, edit} = e.target.dataset;
+    if (remove !== undefined) send("/locate/remove", {index: Number(remove)});
+    if (edit === undefined || editSave.disabled) return;
+    const index = Number(edit), point = posState?.points[index];
+    if (!point || posState.capturing) return;
+    editing = {index, points_revision: posState.points_revision};
+    $("caledittitle").textContent = "Edit point " + (index + 1);
+    editInputs.forEach((input, axis) => { input.value = point.position[axis]; });
+    editError.textContent = editing.points_revision ? "" : editRestartHint;
+    editForm.hidden = false;
+    editInputs[0].focus();
   });
 })();
 
@@ -57,12 +113,15 @@ function showPositionChoices(candidates) {
     let button = box.children[i];
     if (!button) {
       button = document.createElement("button"); box.appendChild(button);
-      button.onclick = () => {
+      button.onclick = async () => {
         const q = JSON.parse(button.dataset.position);
-        post("/locate/choose", {x: q[0], y: q[1], z: q[2], reference_id: button.dataset.reference});
+        if (await post("/locate/choose", {x: q[0], y: q[1], z: q[2], reference_id: button.dataset.reference})) {
+          posTrail.length = 0;
+        }
       };
     }
-    button.textContent = "Choose position " + (i + 1) + ": " + displayVector(p).map(v => v.toFixed(1)).join(", ") + " cm";
+    const verb = posLatest?.locate?.position ? "Switch to" : "Choose";
+    button.textContent = verb + " (" + displayVector(p).map(v => v.toFixed(1)).join(", ") + ") cm";
     button.dataset.position = JSON.stringify(p);
     button.dataset.reference = posState && posState.reference_id;
   });
@@ -103,36 +162,46 @@ function positionSample(sample) {
 function positionState(state) {
   const s = state.locate;
   posOrientationQuat = state.orientation_quat;
-  if (!s || !state.coil_on || !posState || posState.frame_id !== s.frame_id || posState.reference_id !== s.reference_id) {
+  posIsPCB = state.sensor_name === "MMC5983MA";
+  if (!s || !state.coil_on || !posState || posState.frame_id !== s.frame_id
+      || posState.reference_id !== s.reference_id || posState.preview_polarity !== s.preview_polarity) {
     posLatest = null; posTrail.length = 0; $("historywarning").hidden = true;
   }
   posState = s;
   $("poscard").style.display = s ? "block" : "none";
   if (!s) return;
-  const n = s.points.length;
+  const preview = s.preview_polarity != null;
+  $("positionpreview").hidden = !preview;
+  const n = s.points.length, distinct = s.distinct_points ?? n;
   $("calcapture").disabled = s.capturing || !state.ambient_ready || !state.coil_on || s.legacy_calibration;
   $("calcancel").style.display = s.capturing ? "" : "none";
   $("calclear").disabled = (!n && !s.legacy_calibration) || s.capturing;
   $("calstatus").textContent = s.message || (s.capturing ? "Recording the field. Hold still: " + Math.round(s.capture_done * 100) + "%"
     : s.fitting ? "Fitting the coil model and building the field lookup table..."
-    : n < s.min_points ? n + " measurements recorded; at least " + s.min_points + " are needed. Use different positions and heights." : "");
+    : distinct < s.min_points ? distinct + " distinct positions recorded; at least " + s.min_points + " are needed. Use different positions and heights." : "");
   const c = s.coil;
-  $("coilsummary").textContent = c ? "Fitted coil center is " + c.center_off_cm.toFixed(1) + " cm from the entered origin. "
+  $("coilsummary").textContent = preview
+    ? "Preview assumes a 5 cm coil along X. Start beyond the +X end. Recorded measurements replace the preview after the fit."
+    : c ? "Fitted coil center is " + c.center_off_cm.toFixed(1) + " cm from the entered origin. "
     + s.lookup_points + " model-generated lookup entries. North is red; south is blue."
     : "No fitted coil model is ready. Record fields at measured positions after the coil-off startup step.";
   showPositionChoices(state.coil_on ? s.candidates || [] : []);
-  const key = JSON.stringify(s.points), rows = $("calrows");
+  const key = JSON.stringify([s.points.map(pt => pt.position), s.capturing]), rows = $("calrows");
   if (rows.dataset.key === key) return;
   rows.dataset.key = key; rows.textContent = "";
   s.points.forEach((pt, i) => {
-    const row = document.createElement("tr"), mm = v => v === null || v === undefined ? "-" : v.toFixed(1);
-    [i + 1, ...pt.position.map(v => v.toFixed(1)), mm(pt.off_mm), mm(pt.left_out_mm)].forEach(text => {
+    const row = document.createElement("tr");
+    [i + 1, ...pt.position.map(v => v.toFixed(1))].forEach(text => {
       const cell = document.createElement("td"); cell.textContent = text; row.appendChild(cell);
     });
-    const cell = document.createElement("td"), del = document.createElement("button");
-    del.textContent = "Remove"; del.className = "remove"; del.dataset.remove = i;
+    const cell = document.createElement("td");
+    cell.className = "point-actions";
+    const edit = document.createElement("button"), del = document.createElement("button");
+    edit.textContent = "Edit"; edit.dataset.edit = i; edit.disabled = s.capturing;
+    edit.setAttribute("aria-label", "Edit coordinates for measurement " + (i + 1));
+    del.textContent = "Remove"; del.dataset.remove = i;
     del.setAttribute("aria-label", "Remove coil-calibration measurement " + (i + 1));
-    cell.appendChild(del); row.appendChild(cell); rows.appendChild(row);
+    cell.append(edit, del); row.appendChild(cell); rows.appendChild(row);
   });
 }
 
@@ -143,10 +212,11 @@ function drawPosition() {
   const coil = posState.coil, range = posState.range_cm;
   const mid = [0, 0, 0];                               // the coil's center
   const u = Math.min(w, h) / (range * 3.4) * posCamera.zoom;
-  const px = p => {
-    const c = cam(displayVector(p), posCamera);
+  const projectDisplayed = p => {
+    const c = cam(p, posCamera);
     return [w / 2 + c[0] * u, h / 2 - c[1] * u, c[2]];
   };
+  const px = p => projectDisplayed(displayVector(p));
   const line = (a, b, col, wd, dash) => {
     g.strokeStyle = col; g.lineWidth = wd; g.setLineDash(dash || []);
     g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.setLineDash([]);
@@ -159,7 +229,7 @@ function drawPosition() {
   [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]]
     .forEach(([a, b]) => line(px(corners[a]), px(corners[b]), css("--line"), 1));
 
-  if (positionGridVisible) drawPositionGrid(g, px, r, line, label);
+  if (positionGridVisible) drawPositionGrid(g, projectDisplayed, r, line, label);
 
   if (coil) {
     drawField(g, px, coil, mid, range);
@@ -170,7 +240,7 @@ function drawPosition() {
   const zero = px(mid);
   displayBasis().forEach((axis, k) => {
     const e = px(axis.map(v => v * 6));
-    line(zero, e, css("--dim"), 1.5); label(e, "xyz"[k], css("--dim"));
+    line(zero, e, css("--dim"), 1.5); label(e, "+" + "XYZ"[k], css("--dim"));
   });
   g.fillStyle = css("--dim"); g.beginPath(); g.arc(zero[0], zero[1], 3, 0, 7); g.fill();
   label(zero, "coil center (0)", css("--dim"));
@@ -194,8 +264,14 @@ function drawPosition() {
   }
   if (loc && loc.position) {
     const p = loc.position;
-    line(px(p), px([p[0], p[1], 0]), css("--dim"), 1, [3, 3]);    // drop to the displayed map plane
-    drawBoard(g, px, p, posOrientationQuat || posLatest.quat);
+    const [x, y] = displayVector(p);
+    line(px(p), projectDisplayed([x, y, 0]), css("--dim"), 1, [3, 3]);
+    const q = posOrientationQuat || posLatest.quat || [1, 0, 0, 0];
+    if (posIsPCB) {
+      drawPCB(g, px, p, q, 1.8, BOARD_HALF_THICKNESS_CM);
+    } else {
+      drawBoard(g, px, p, q);
+    }
     const b = measuredCoilField(posLatest, coil);    // what the ICM reads from the coil
     if (b) {
       const size = Math.hypot(...b), len = fieldLength(size, 6);
@@ -236,23 +312,6 @@ function drawPositionGrid(g, px, range, line, label) {
   label(px([limit, 0, 0]), "x (cm)", css("--dim"));
   label(px([0, limit, 0]), "y (cm)", css("--dim"));
   g.globalAlpha = 1;
-}
-
-function drawBox(g, px, center, axes, half, color) {
-  const v = [];
-  for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) {
-    v.push(px([0, 1, 2].map(k => center[k] + a*half[0]*axes[0][k] + b*half[1]*axes[1][k] + c*half[2]*axes[2][k])));
-  }
-  const faces = [[0,1,3,2,.75],[4,5,7,6,.75],[0,1,5,4,.6],[2,3,7,6,.6],[0,2,6,4,.9],[1,3,7,5,.9]]
-    .map(f => ({f, z: f.slice(0, 4).reduce((s, i) => s + v[i][2], 0) / 4}))
-    .sort((a, b) => b.z - a.z);
-  g.strokeStyle = css("--card"); g.lineWidth = 1;
-  for (const {f} of faces) {
-    g.globalAlpha = f[4]; g.fillStyle = color;
-    g.beginPath(); f.slice(0, 4).forEach((i, k) => k ? g.lineTo(v[i][0], v[i][1]) : g.moveTo(v[i][0], v[i][1]));
-    g.closePath(); g.fill(); g.globalAlpha = 1; g.stroke();
-  }
-  return v;
 }
 
 function drawCoil(g, px, coil) {

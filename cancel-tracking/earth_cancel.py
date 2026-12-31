@@ -22,10 +22,12 @@ import threading
 from functools import partial
 
 from magtrack_src import config
-from magtrack_src.calibration.store import CalibrationFile
+from magtrack_src.calibration.mounting import with_handedness
+from magtrack_src.calibration.store import CalibrationFile, correction_id
 from magtrack_src.recording.data_log import DataLog
 from magtrack_src.web.feed import Feed
 from magtrack_src.position.locate import Locator
+from magtrack_src.hardware.mmc5983 import SET_AXES_HANDEDNESS
 from magtrack_src.hardware.mmc_loop import MmcReader
 from magtrack_src.tracking.pair import Pair
 from magtrack_src.hardware.icm_loop import sensor_loop
@@ -81,7 +83,7 @@ def main(argv=None):
         store = CalibrationFile(calibration / "corrections.json", calibration / "tumble.json",
                                 calibration / "mounting.json")
         axes = store.load_axes()
-        locator = Locator(calibration / "coil.json")
+        locator = Locator(calibration / "coil.json", preview=True)
         open_imu = partial(SensorPCB, switch=switch, channel=channel, mmc_address=args.mmc_address)
     else:
         store = CalibrationFile(config.CALIBRATION_FILE, config.TUMBLE_LOG_FILE)
@@ -89,9 +91,19 @@ def main(argv=None):
         locator = Locator(config.COIL_FILE)
 
     offset, bias, gains = store.load()
+    if axes is not None:
+        corrected_axes = with_handedness(axes, SET_AXES_HANDEDNESS)
+        if corrected_axes != axes:
+            locator.correct_saved_field_polarity({
+                correction_id(offset, gains, axes, applied):
+                    correction_id(offset, gains, corrected_axes, applied)
+                for applied in (True, False)
+            })
+            axes = corrected_axes
     tracker = Pair(Tracker(offset, bias, store, gains, axes=axes, fit_mounting=args.pcb,
                            block_samples=config.MMC_BLOCK_SAMPLES if args.pcb else config.BLOCK_SAMPLES,
                            use_calibration=config.ICM_USE_CALIBRATION,
+                           mounting_handedness=SET_AXES_HANDEDNESS if args.pcb else 1,
                            require_coil_off=True, map_frame=locator.frame,
                            gyro_clip_dps=GYRO_CLIP_DPS if args.pcb else None, adaptive_tilt=args.pcb,
                            tumble_max_turn_dps=config.TUMBLE_PCB_MAX_TURN_DPS if args.pcb else None),
@@ -102,13 +114,19 @@ def main(argv=None):
         mmc_store = CalibrationFile(config.MMC_CALIBRATION_FILE, config.MMC_TUMBLE_LOG_FILE,
                                     config.MMC_MOUNTING_FILE)
         mmc_offset, _, mmc_gains = mmc_store.load()
+        mmc_axes = mmc_store.load_axes()
+        if mmc_axes is not None:
+            mmc_axes = with_handedness(mmc_axes, SET_AXES_HANDEDNESS)
         tracker = Pair(tracker.icm,
-                       Tracker(mmc_offset, bias, mmc_store, mmc_gains, axes=mmc_store.load_axes(),
+                       Tracker(mmc_offset, bias, mmc_store, mmc_gains, axes=mmc_axes,
+                               mounting_handedness=SET_AXES_HANDEDNESS,
                                fit_mounting=True, block_samples=config.MMC_BLOCK_SAMPLES,
                                use_calibration=config.MMC_USE_CALIBRATION, require_coil_off=True),
                        MmcReader(args.bus, args.mmc_address), locator)
         tracker.mmc.message = " ".join(message for message in
                                       (mmc_store.load_error, mmc_store.mounting_load_error) if message) or None
+    if not tracker.icm.status()["map_needs_rebuild"]:
+        locator.resume_pending_fit()
     feed = Feed()
     log = DataLog(config.LOG_DIR)
     stop = threading.Event()

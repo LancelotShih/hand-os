@@ -8,10 +8,9 @@ The coil-off ambient field is assumed fixed, so with the right ``axes`` every tu
 turned by the orientation at that moment, lands on the same vector.  Uses only
 the gyro and accelerometer, so one magnetometer's fit can't borrow from the other.
 
-Turning can't tell ``axes`` from ``-axes``: a reading that's exactly backwards also
-stays constant. Tracking is the same either way, because the reference is captured through
-the same ``axes`` and only ever compared with itself, so the fit picks the one that
-isn't mirrored. Its reference field can therefore point opposite to another sensor's.
+Turning can't distinguish an alignment from its negative. Both make a
+constant field during a tumble. The sensor's datasheet handedness resolves
+the ambiguity before the alignment is applied to live magnetic readings.
 
 Used by: tracking/tracker.py (after a tumble).  Uses: geometry.
 """
@@ -40,6 +39,13 @@ def determinant(m):
     return dot(m[0], (m[1][1] * m[2][2] - m[1][2] * m[2][1],
                       m[1][2] * m[2][0] - m[1][0] * m[2][2],
                       m[1][0] * m[2][1] - m[1][1] * m[2][0]))
+
+
+def with_handedness(axes, handedness):
+    """Keep the alignment and select the overall field sign for this sensor."""
+    if determinant(axes) * handedness < 0.0:
+        return [[-value for value in row] for row in axes]
+    return axes
 
 
 def inverse_transpose(m):
@@ -87,7 +93,7 @@ def turned_deg(a, b):
     return math.degrees(math.acos(max(-1.0, min(1.0, (trace - 1.0) / 2.0))))
 
 
-def fit_axes(points, quats):
+def fit_axes(points, quats, handedness=1):
     """``points`` have their midpoint removed; ``quats`` are the orientation at each.
 
     Returns ``axes`` (chip -> board), the ``plain`` quarter-turn mapping it is
@@ -96,11 +102,12 @@ def fit_axes(points, quats):
     the method's own error here."""
     step = max(1, len(points) // MAX_POINTS)
     points, quats = points[::step], quats[::step]
-    plain = max(plain_mappings(), key=lambda m: (round(norm(mean_ambient_field(m, points, quats)), 3),
-                                                 determinant(m) > 0.0))
+    candidates = (m for m in plain_mappings() if determinant(m) * handedness > 0.0)
+    plain = max(candidates, key=lambda m: round(norm(mean_ambient_field(m, points, quats)), 3))
     axes = plain
     for _ in range(ROUNDS):
         axes = improved(axes, points, quats)
+    axes = with_handedness(axes, handedness)
     ambient_field = mean_ambient_field(axes, points, quats)
     misses = sorted(norm(sub(quat_rotate(q, mat_vec(axes, p)), ambient_field))
                     for p, q in zip(points, quats))

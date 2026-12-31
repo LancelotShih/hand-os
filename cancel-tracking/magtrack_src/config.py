@@ -27,6 +27,7 @@ MMC_BANDWIDTH_HZ = 800    # shortest conversion, 0.5 ms; slower ones are quieter
 HTTP_HOST = "0.0.0.0"
 HTTP_PORT = 8000
 PAGE_DIR = HERE / "web" / "page"
+GUIDE_ASSETS_DIR = HERE.parent / "docs" / "assets"
 
 # orientation
 AHRS_BETA = 0.05          # Madgwick gain: accelerometer's pull on tilt
@@ -83,6 +84,10 @@ LOCATE_POINT_MAX_SPREAD_UT = 3.0  # a point whose reading moves more than this w
 LOCATE_CENTER_SLACK_CM = 4.0  # the fitted coil's center may sit at most this far from 0, in cm ...
 LOCATE_CENTER_GRID_CM = 2.0   # ... looked for first on a grid this fine, then exactly
 LOCATE_MAX_MISMATCH_UT = 3.0  # no position if the best one still misses the field by this
+LOCATE_PREVIEW_HALF_LENGTH_CM = 2.5
+LOCATE_PREVIEW_STRENGTH_UT_CM2 = 21800.0  # about 47 uT at 13 cm broadside
+LOCATE_PREVIEW_START_CM = 13.0           # assumed initial side along map +X
+LOCATE_PREVIEW_MISMATCH_UT = 8.0
 
 # files
 CALIBRATION_FILE = CALIBRATION_DIR / "earth_cancel_offset.json"

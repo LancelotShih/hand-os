@@ -7,6 +7,27 @@ const SCALE_BARS = [50, 20, 10, 5, 2, 1];
 const camera = {...VIEW_START};
 let dragFrom = null;
 
+const pcbTop = new Image();
+pcbTop.src = "assets/Capstone_Sensor_PCB.png";
+// Crop the background around the board in Capstone_Sensor_PCB.png.
+const PCB_TOP_CROP = [26, 19, 870, 423];
+const PCB_TOP_RATIO = PCB_TOP_CROP[2] / PCB_TOP_CROP[3];
+
+function drawPCB(g, px, center, q, hx, hz) {
+  const hy = hx / PCB_TOP_RATIO;
+  const axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(axis => rot(q, axis));
+  drawBox(g, px, center, axes, [hx, hy, hz], "#254c39");
+  const project = (x, y) => px(center.map((c, i) => c + x * axes[0][i] + y * axes[1][i] + hz * axes[2][i]));
+  const a = project(-hx, hy), b = project(hx, hy), c = project(-hx, -hy);
+  const ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - a[0], vy = c[1] - a[1];
+  const facingUp = project(0, 0)[2] < px(center)[2];
+  if (!facingUp || Math.abs(ux * vy - uy * vx) < 1e-6 || !pcbTop.complete || !pcbTop.naturalWidth) return;
+  g.save();
+  g.transform(ux, uy, vx, vy, a[0], a[1]);
+  g.drawImage(pcbTop, ...PCB_TOP_CROP, 0, 0, 1, 1);
+  g.restore();
+}
+
 function setTips(on) {
   camera.tips = on;
   $("tips").textContent = on ? "Show board and field arrows" : "Zoom to field arrow tips";
@@ -53,7 +74,7 @@ function cam(p, c = camera) {
   return [x, y*Math.sin(e) + p[2]*Math.cos(e), y*Math.cos(e) - p[2]*Math.sin(e)];
 }
 
-function drawView(canvas, sample, orientationQuat) {
+function drawView(canvas, sample, orientationQuat, isPCB) {
   const [g, w, h] = fit(canvas);
   const toScene = vec => vec.map(c => c * ARROW_PER_UT);
   const focus = camera.tips && sample && sample.predicted ? cam(toScene(sample.predicted)) : [0, 0];
@@ -72,22 +93,26 @@ function drawView(canvas, sample, orientationQuat) {
   });
 
   const q = orientationQuat || (sample ? sample.quat : [1,0,0,0]);
-  const hx = 1.3, hy = .8, hz = .08;
-  const v = [[-hx,-hy,-hz],[hx,-hy,-hz],[hx,hy,-hz],[-hx,hy,-hz],
-             [-hx,-hy,hz],[hx,-hy,hz],[hx,hy,hz],[-hx,hy,hz]].map(p => px(rot(q, p)));
-  const faces = [[4,5,6,7,1],[0,1,2,3,.45],[0,1,5,4,.7],[2,3,7,6,.7],[1,2,6,5,.6],[0,3,7,4,.6]]
-    .map(f => ({f, z: f.slice(0,4).reduce((s,i) => s + v[i][2], 0) / 4}))
-    .sort((a, b) => b.z - a.z);
-  g.strokeStyle = css("--card"); g.lineWidth = 1;
-  for (const {f} of faces) {
-    g.globalAlpha = f[4];
-    g.fillStyle = css("--board");
-    g.beginPath(); f.slice(0,4).forEach((i, k) => k ? g.lineTo(v[i][0], v[i][1]) : g.moveTo(v[i][0], v[i][1]));
-    g.closePath(); g.fill(); g.globalAlpha = 1; g.stroke();
+  if (isPCB) {
+    drawPCB(g, px, [0, 0, 0], q, 1.55, 0.06);
+  } else {
+    const hx = 1.3, hy = .8, hz = .08;
+    const v = [[-hx,-hy,-hz],[hx,-hy,-hz],[hx,hy,-hz],[-hx,hy,-hz],
+               [-hx,-hy,hz],[hx,-hy,hz],[hx,hy,hz],[-hx,hy,hz]].map(p => px(rot(q, p)));
+    const faces = [[4,5,6,7,1],[0,1,2,3,.45],[0,1,5,4,.7],[2,3,7,6,.7],[1,2,6,5,.6],[0,3,7,4,.6]]
+      .map(f => ({f, z: f.slice(0,4).reduce((s,i) => s + v[i][2], 0) / 4}))
+      .sort((a, b) => b.z - a.z);
+    g.strokeStyle = css("--card"); g.lineWidth = 1;
+    for (const {f} of faces) {
+      g.globalAlpha = f[4];
+      g.fillStyle = css("--board");
+      g.beginPath(); f.slice(0,4).forEach((i, k) => k ? g.lineTo(v[i][0], v[i][1]) : g.moveTo(v[i][0], v[i][1]));
+      g.closePath(); g.fill(); g.globalAlpha = 1; g.stroke();
+    }
+    // a dot on the board's +x edge, so the turn reads even when the board is symmetric
+    const nose = px(rot(q, [hx, 0, hz]));
+    g.fillStyle = css("--ink"); g.beginPath(); g.arc(nose[0], nose[1], 3.5, 0, 7); g.fill();
   }
-  // a dot on the board's +x edge, so the turn reads even when the board is symmetric
-  const nose = px(rot(q, [hx, 0, hz]));
-  g.fillStyle = css("--ink"); g.beginPath(); g.arc(nose[0], nose[1], 3.5, 0, 7); g.fill();
 
   const arrow = (vec, col) => {
     if (!vec) return;

@@ -60,6 +60,9 @@ class Packet(unittest.TestCase):
         sample["locate"] = {"position": None}
         self.assertIsNone(packet_for_sample(sample, 10))
 
+        sample["locate"] = {"position": [1, 2, 3], "preview": True}
+        self.assertIsNone(packet_for_sample(sample, 10))
+
     def test_rejects_nonfinite_values_and_nonunit_quaternions(self):
         with self.assertRaises(ValueError):
             pack_packet(1, (0.0, 0.0, 0.0), (float("nan"), 0.0, 0.0), (1.0, 0.0, 0.0, 0.0))

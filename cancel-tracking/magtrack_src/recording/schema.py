@@ -46,8 +46,8 @@ def format_cells(values):
 def sample_row(t, s):
     """Serialize one view sample in SAMPLE_COLUMNS order using the existing keys."""
     m = s.get("mmc") or {}
-    position = (s.get("locate") or {}).get("position")
     locate = s.get("locate") or {}
+    position = None if locate.get("preview") else locate.get("position")
     return format_cells([t, *s["quat"], *s["euler"], s["turn"], *s["measured"],
                    *(s["predicted"] or [None] * 3), *(s["error"] or [None] * 3), s["error_ut"],
                    s.get("error_deg"), *(m.get("measured") or [None] * 3),

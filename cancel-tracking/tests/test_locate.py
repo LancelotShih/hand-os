@@ -7,6 +7,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from magtrack_src.config import LOCATE_CENTER_SLACK_CM, LOCATE_POINT_SAMPLES
 from magtrack_src.geometry.vectors import add, norm, sub
@@ -76,6 +77,10 @@ class Fit(unittest.TestCase):
         with self.assertRaises(ValueError):
             fit_coil(fields(END_ON, SPOTS[:3]))
 
+    def test_repeated_positions_do_not_make_an_observable_fit(self):
+        with self.assertRaisesRegex(ValueError, "distinct positions"):
+            fit_coil(fields(END_ON, SPOTS[:2] * 2))
+
     def test_tracks_a_path_to_within_two_mm_using_absolute_fields(self):
         coil = fit_coil(fields(END_ON, SPOTS, noise=0.3))
         last, rng, worst = BASE, random.Random(2), 0
@@ -137,6 +142,22 @@ class OnTheBoard(unittest.TestCase):
         self.capture(SPOTS[0])
         point = self.locator.points[0]
         self.assertLess(norm(sub(point.coil_field_ut, END_ON.field(SPOTS[0]))), 1)
+
+    def test_edit_coordinates_refits_and_persists_the_original_field(self):
+        for position in SPOTS[:4]:
+            self.capture(position)
+        original = self.locator.points[0]
+        edited = add(original.position_cm, (0.5, 0, 0))
+        revision = self.locator.status()["points_revision"]
+        self.assertIsNotNone(self.locator.coil)
+        with patch("magtrack_src.position.locate.fit_coil", wraps=fit_coil) as fit:
+            self.locator.edit_point(0, edited, revision)
+            run_locator(self.locator)
+        fit.assert_called_once()
+        self.assertEqual(fit.call_args.args[0][0], (edited, original.coil_field_ut))
+        reloaded = Locator(self.path)
+        self.assertEqual(reloaded.points[0], original._replace(position_cm=edited))
+        self.assertIsNotNone(reloaded.coil)
 
     def test_clear_cancels_recording_and_discards_model(self):
         self.pair.capture_point(SPOTS[0])
