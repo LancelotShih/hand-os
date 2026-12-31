@@ -15,7 +15,8 @@ links to package-specific implementation guides.
 ## Scope and operating conditions
 
 The current application is a Raspberry Pi bench experiment: a moving ICM-20948
-near a fixed, continuously powered coil. Position uses the ICM's AK09916 only.
+near a fixed coil. The default mode uses the ICM's AK09916 for position.
+PCB mode takes orientation from the ICM-20600 and uses the MMC5983MA for position.
 The gyroscope measures rotation rate, the accelerometer measures acceleration
 including gravity, and the magnetometer measures the magnetic field.
 An MMC5983MA can run beside it for comparison; it is off by default (`MMC_ON`,
@@ -37,9 +38,20 @@ run from `cancel-tracking/`:
 ```bash
 ./earth_cancel.py          # ICM only
 ./earth_cancel.py --mmc    # include the optional MMC
+./earth_cancel.py --pcb    # ICM-20600 and MMC5983MA on switch 0x71, channel 0
 ```
 
-Open `http://<this-pi's-ip>:8000`. Operational settings and file paths are in
+Open `http://<this-pi's-ip>:8000`. The laptop inference stream requires
+`websockets>=14`. To enable it, install the requirements in a virtual
+environment and launch with that environment's Python.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python earth_cancel.py --pcb
+```
+
+Operational settings and file paths are in
 `magtrack_src/config.py`; some algorithm bounds and display constants live in
 their own modules.
 
@@ -50,6 +62,10 @@ Saved calibration loads automatically. For new sensor corrections, follow
 [magnetometer calibration](#magnetometer-calibration). For tracking, switch the
 electromagnet off and measure the ambient field first. After that measurement,
 switch the electromagnet on manually and confirm in the page to start tracking.
+After recalibration, measure the ambient field again with the coil off to
+restore the measured-versus-reference display. If the corrections changed,
+start a new map and record fresh coil calibration points to resume position
+tracking.
 The application neither senses nor controls the physical coil power; its
 `coil_on` status records the user's confirmation.
 
@@ -58,6 +74,25 @@ switch. The initial settings
 are `ICM_USE_CALIBRATION` and `MMC_USE_CALIBRATION`; the switches are not saved
 between runs. Their effect is defined in [field calculation](#field-calculation),
 and reference replacement is described in [lifecycle](#lifecycle).
+
+### Bringing up a sensor PCB
+
+Run one acquisition process on the bus. Either sensor PCB can run by itself.
+PCB mode defaults to bus 1, switch
+`0x71`, channel 0, IMU `0x69` and magnetometer `0x30`. To select the second
+board in a separate run, use `--pcb --switch 0x73`. That switch defaults to
+channel 1. Use `--channel` to override the selected switch's default. The program
+disables the other switch when it is connected and clears the selected switch
+after each read. Channel 2 on `0x73` has a magnetometer alone.
+
+Each PCB endpoint has its own corrections, mounting alignment and coil map
+under `data/calibration/`. With the coil off, record the board at known
+stationary poses and during turns around each axis to verify accelerometer
+and gyro signs. Run the magnetometer tumble to fit the mounting alignment
+before measuring the ambient field. Then follow [position setup](#position-setup)
+with fresh known points. Repeat held-out positions to check repeatability,
+and use the recording's sample timestamps to measure the position update rate.
+The sensor panel reports the magnetic reading rate.
 
 ### Comparing the magnetometers
 
@@ -728,8 +763,9 @@ temporary files from failed or obsolete attempts are removed when possible.
 This protects each previous file, not consistency across the whole file set or
 against independent programs writing the same paths.
 
-`Feed` retains 200 samples. `/stream` sends newer samples plus status roughly
-every 50 ms, subject to scheduling and client speed. Each new connection starts
+`Feed` retains 200 samples. `/stream` sends newer samples and the latest
+orientation about 60 times per second, with full status about 20 times per second.
+Delivery depends on scheduling and client speed. Each new connection starts
 at sequence zero and receives retained history; there are no SSE IDs or
 `Last-Event-ID` recovery. The browser plots samples using arrival time, not
 acquisition time. Its field drawing reimplements the coil equation for display.

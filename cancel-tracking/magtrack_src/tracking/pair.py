@@ -1,23 +1,25 @@
-"""Runs the two magnetometers side by side.
+"""Run the primary tracker and its optional legacy comparison tracker.
 
-Each gets its own Tracker, fed the same gyro and accelerometer inputs. Orientation
-state is duplicated; magnetic capture times, sample ages and averaging blocks
-are separate. Comparison therefore includes timing and calibration effects.
+In ICM-20948 comparison mode both trackers receive the same gyro and
+accelerometer inputs. Their orientation state, magnetic timestamps and sample
+blocks are independent. In PCB mode the timed MMC5983MA reading goes directly
+to the primary tracker.
 
-Exposes the pair control/status interface used by the server.
-A ``Locator``, if given, turns the ICM's error into a position on every sample.
-
-Used by: earth_cancel.py, hardware/icm_loop.py, web/server.py.  Uses: the Trackers, MmcReader and Locator it's given.
+The server uses Pair for controls and status. A Locator uses the primary
+tracker's output to estimate position.
 """
 
 
 import threading
 
+from magtrack_src.config import MAG_LATENCY_S
+
 
 class Pair:
-    def __init__(self, icm, mmc=None, reader=None, locator=None):
+    def __init__(self, icm, mmc=None, reader=None, locator=None, *, sensor_name="ICM-20948"):
         self._setup_lock = threading.Lock()
         self.icm, self.mmc, self.reader, self.locator = icm, mmc, reader, locator
+        self.sensor_name = sensor_name
         self.reading = None                   # this step's fresh MMC reading, for the log
         self._last = None                     # newest MMC view sample
 
@@ -25,7 +27,7 @@ class Pair:
     def _mmc_on(self):
         return self.reader is not None and self.reader.connected
 
-    def update(self, accel, gyro, mag, now):
+    def update(self, accel, gyro, mag, now, *, mag_age=MAG_LATENCY_S):
         self.reading = field = t = None
         if self.mmc is not None:
             self.reading = self.reader.take()
@@ -35,7 +37,7 @@ class Pair:
             s = self.mmc.update(accel, gyro, field, now, now - t if t is not None else 0.0)
             if s is not None:
                 self._last = s
-        sample = self.icm.update(accel, gyro, mag, now)
+        sample = self.icm.update(accel, gyro, mag, now, mag_age)
         if sample is not None:
             sample["mmc"] = self._last if self._mmc_on else None
             if self.locator is not None:
@@ -158,10 +160,14 @@ class Pair:
         if self.mmc is not None:
             self.mmc.sensor_lost()
 
+    def orientation_quat(self):
+        return self.icm.orientation_quat()
+
     def status(self):
         """The ICM's status with ``mmc`` beside it in the same shape, and
         ``finish_ready`` for both together."""
         out = self.icm.status()
+        out["sensor_name"] = self.sensor_name
         out["locate"] = self.locator.status() if self.locator is not None else None
         if self.mmc is None:
             return {**out, "mmc": None, "finish_ready": out["tumble_ready"]}

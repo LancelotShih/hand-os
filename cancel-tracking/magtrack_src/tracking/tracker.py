@@ -31,7 +31,7 @@ NO_GAINS = (1.0, 1.0, 1.0)
 class Tracker:
     def __init__(self, offset=None, bias=(0.0, 0.0, 0.0), store=None, gains=(1.0, 1.0, 1.0),
                  axes=None, fit_mounting=False, block_samples=BLOCK_SAMPLES,
-                 use_calibration=True, require_coil_off=True, map_frame=None):
+                 use_calibration=True, require_coil_off=True, map_frame=None, gyro_clip_dps=None):
         self._lock = threading.Lock()
         # Controls take this before _lock. Fitting and sensor updates never hold
         # it; applying/saving a result and clearing it must happen in order.
@@ -48,6 +48,8 @@ class Tracker:
         self.bias = tuple(bias)
         self.message = None
         self.gaps = 0
+        self._gyro_clip_dps = gyro_clip_dps
+        self._gyro_clipped_samples = 0 if gyro_clip_dps is not None else None
         self.rate_hz = 0.0                        # magnetometer readings per second
         self._rate_from = None
         self._rate_count = 0
@@ -89,6 +91,8 @@ class Tracker:
         not fresh, and was measured ``mag_age`` seconds ago.  Returns a view sample
         every ``block_samples`` magnetometer samples, otherwise ``None``."""
         with self._lock:
+            if self._gyro_clip_dps is not None and any(abs(value) >= self._gyro_clip_dps for value in gyro):
+                self._gyro_clipped_samples += 1
             self._gravity = tuple(accel)
             raw = mag
             if mag is not None:
@@ -197,13 +201,17 @@ class Tracker:
         try:
             if corrected is None or not self.mounted:
                 raise ValueError("Complete magnetometer calibration and mounting alignment before measuring the ambient field.")
-            correction_id = self._correction_id()
             if self._map_frame is None:
                 align_vectors(self._gravity, corrected, self._gravity, corrected)
                 self._map_frame = {"id": uuid.uuid4().hex, "gravity": self._gravity,
-                                   "ambient_field": corrected, "correction_id": correction_id}
-            elif self._map_frame["correction_id"] != correction_id:
-                raise ValueError("Sensor corrections changed. Start a new map and record new coil-calibration measurements.")
+                                   "ambient_field": corrected, "correction_id": self._correction_id()}
+            elif self._map_needs_rebuild():
+                # Compare fields in the new capture's axes while keeping the
+                # old coil model and its incompatible corrections out of use.
+                self._set_reference(q, corrected)
+                self.message = "Sensor corrections changed. Field comparison is ready. Start a new map to resume position tracking."
+                self._reconnect_warning = False
+                return
             board_to_map = align_vectors(self._gravity, corrected, self._map_frame["gravity"],
                                          self._map_frame["ambient_field"])
             reference_q = quat_mul(q, quat_conj(board_to_map))
@@ -227,6 +235,9 @@ class Tracker:
     def _correction_id(self):
         data = (self.offset, self.gains, self.axes, self.use_calibration)
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:24]
+
+    def _map_needs_rebuild(self):
+        return self._map_frame is not None and self._map_frame["correction_id"] != self._correction_id()
 
     def map_frame(self):
         with self._lock:
@@ -389,22 +400,29 @@ class Tracker:
         now = self._tumble.now if self._tumble else None
         return None if now is None else [round(v, 3) for v in now]
 
+    def _orientation_quat(self):
+        if self._q is None:
+            return None
+        q = (quat_norm(quat_mul(quat_conj(self._q_ref), self._q))
+             if self._q_ref is not None else self._q)
+        return [round(v, 4) for v in q]
+
+    def orientation_quat(self):
+        with self._lock:
+            return self._orientation_quat()
+
     def status(self):
         with self._lock:
             c = self._capture
             age = None
             if self._t_ref is not None and self._last_t is not None:
                 age = round(self._last_t - self._t_ref, 1)
-            orientation_quat = None
-            if self._q is not None:
-                q = (quat_norm(quat_mul(quat_conj(self._q_ref), self._q))
-                     if self._q_ref is not None else quat_norm(self._q))
-                orientation_quat = [round(v, 4) for v in q]
             # Historical JSON keys/stage value retained for existing clients/logs.
             return {
-                "orientation_quat": orientation_quat,
+                "orientation_quat": self._orientation_quat(),
                 "capturing": "earth" if c else None,
                 "ambient_ready": self._ambient_ready,
+                "map_needs_rebuild": self._map_needs_rebuild(),
                 "coil_on": self._coil_on,
                 "reference_id": self._reference_id,
                 "frame_id": self._map_frame["id"] if self._map_frame else None,
@@ -430,6 +448,7 @@ class Tracker:
                 "bias": [round(v, 3) for v in self.bias],
                 "ref_age_s": age,
                 "gaps": self.gaps,
+                "gyro_clipped_samples": self._gyro_clipped_samples,
                 "rate_hz": round(self.rate_hz, 1),
                 "message": self.message,
             }

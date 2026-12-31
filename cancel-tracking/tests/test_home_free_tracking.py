@@ -2,6 +2,8 @@
 import math
 import random
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from magtrack_src.geometry.vectors import norm, quat_angle_deg, quat_conj, quat_mul, quat_rotate, sub
 from magtrack_src.orientation.map_frame import align_vectors
@@ -9,7 +11,7 @@ from magtrack_src.position.coil_model import Coil
 from magtrack_src.position.field_lookup import FieldLookup
 from magtrack_src.position.locate import Locator
 from magtrack_src.tracking.pair import Pair
-from magtrack_src.tracking.tracker import Tracker
+from magtrack_src.tracking.tracker import IDENTITY, Tracker
 from tests.sim.sim_board import AMBIENT_FIELD, GYRO_BIAS, OFFSET, SimBoard, axis_quat
 
 FRAME = {"id": "map", "gravity": [0, 0, 1], "ambient_field": [17, -4, -43], "correction_id": "corrections"}
@@ -201,7 +203,40 @@ class CoilOffWorkflow(unittest.TestCase):
         board.still(0.5)
         self.assertFalse(tracker.status()["ambient_ready"])
         self.assertIn("corrections changed", tracker.message)
+        self.assertTrue(tracker.status()["map_needs_rebuild"])
+        self.assertIsNotNone(board.samples[-1]["predicted"])
+        self.assertIsNone(board.samples[-1]["coil_field"])
         tracker.new_map()
         tracker.capture_reference_field(coil_off_confirmed=True)
         board.still(0.5)
         self.assertTrue(tracker.status()["ambient_ready"])
+
+    def test_repeated_tumble_recalibration_restores_field_comparison(self):
+        tracker = Tracker(fit_mounting=True, require_coil_off=True)
+        locator = Locator()
+        pair = Pair(tracker, locator=locator)
+        board = SimBoard(pair)
+        fitted = {"gains": (1.0, 1.0, 1.0)}
+        with patch("magtrack_src.tracking.tracker.Tumble") as tumble, \
+             patch("magtrack_src.tracking.tracker.fit_tumble") as fit, \
+             patch("magtrack_src.tracking.tracker.fit_axes", return_value={"axes": IDENTITY}):
+            for center in (OFFSET, (OFFSET[0] + 1, *OFFSET[1:])):
+                tumble.return_value = SimpleNamespace(ready=True, points=[], quats=[])
+                fit.return_value = {**fitted, "center": center}
+                pair.tumble_start()
+                pair.tumble_finish()
+                self.assertIsNone(tracker.reference_field)
+                pair.capture_ambient(True)
+                board.still(0.5)
+                sample = board.samples[-1]
+                self.assertIsNotNone(sample["predicted"])
+                self.assertLess(sample["error_ut"], 1.0)
+                if center == OFFSET:
+                    original_frame = locator.frame
+                    self.assertTrue(tracker.status()["ambient_ready"])
+
+        self.assertEqual(locator.frame, original_frame)
+        self.assertTrue(tracker.status()["map_needs_rebuild"])
+        self.assertIsNone(sample["locate"]["position"])
+        with self.assertRaises(ValueError):
+            pair.coil_power(True)

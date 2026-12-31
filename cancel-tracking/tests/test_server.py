@@ -150,13 +150,22 @@ class Server(unittest.TestCase):
                 self.get(path)
 
     def test_stream(self):
+        self.tracker.update((0, 0, 1), (0, 0, 0), None, 1.0)
         self.feed.push({"r": 1.5})
-        s = socket.create_connection(("127.0.0.1", self.port), timeout=3)
-        s.sendall(b"GET /stream HTTP/1.1\r\nHost: x\r\n\r\n")
-        data = b""
-        while b'"r": 1.5' not in data or b"event: status" not in data:
-            data += s.recv(4096)
-        s.close()
+        with socket.create_connection(("127.0.0.1", self.port), timeout=3) as sock:
+            sock.sendall(b"GET /stream HTTP/1.1\r\nHost: x\r\n\r\n")
+            data = b""
+            orientation = b"event: orientation\ndata: "
+            deadline = time.monotonic() + 3
+            while not re.search(orientation + rb"[^\n]+\n\n", data) and time.monotonic() < deadline:
+                chunk = sock.recv(4096)
+                self.assertTrue(chunk, "Stream closed before sending orientation")
+                data += chunk
+        match = re.search(orientation + rb"([^\n]+)\n\n", data)
+        self.assertIsNotNone(match)
+        self.assertEqual(json.loads(match[1]), [1.0, 0.0, 0.0, 0.0])
+        self.assertIn(b'"r": 1.5', data)
+        self.assertEqual(data.split(orientation)[0].count(b"event: status"), 1)
 
 
 class StreamDisconnects(unittest.TestCase):

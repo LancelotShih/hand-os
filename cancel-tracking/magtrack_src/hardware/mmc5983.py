@@ -37,14 +37,17 @@ def field_ut(after_set, after_reset):
 class MMC:
     """``read()`` gives the field (uT, chip axes) and the time it was measured."""
 
-    def __init__(self, bus, address):
-        from smbus2 import SMBus
+    def __init__(self, bus, address, *, bus_handle=None):
+        self._owns_bus = bus_handle is None
+        if self._owns_bus:
+            from smbus2 import SMBus
+            bus_handle = SMBus(bus)
         self.address = address
-        self.bus = SMBus(bus)
+        self.bus = bus_handle
         try:
             self._begin()
         except Exception:
-            self.bus.close()
+            self.close()
             raise
 
     def _read(self, reg, length):
@@ -86,4 +89,5 @@ class MMC:
         return field_ut(after_set, after_reset), (t_set + t_reset) / 2.0
 
     def close(self):
-        self.bus.close()
+        if self._owns_bus:
+            self.bus.close()

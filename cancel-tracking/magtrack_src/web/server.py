@@ -32,6 +32,9 @@ LOG_FILES = {
     "raw.csv": "text/csv; charset=utf-8",
     "info.json": "application/json",
 }
+STREAM_INTERVAL_S = 1 / 60
+STATUS_EVERY_TICKS = 3
+
 LOG_PATH = re.compile(r"/logs/([0-9_-]+)/([a-z.]+)")
 
 
@@ -131,13 +134,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             last = 0
+            status_tick = 0
             while True:
-                for s in self.server.feed.since(last):
-                    last = s["seq"]
-                    self.wfile.write(f"data: {json.dumps(s)}\n\n".encode())
-                self.wfile.write(f"event: status\ndata: {json.dumps(self._state())}\n\n".encode())
+                events = []
+                for sample in self.server.feed.since(last):
+                    last = sample["seq"]
+                    events.append(f"data: {json.dumps(sample)}\n\n")
+                if status_tick == 0:
+                    events.append(f"event: status\ndata: {json.dumps(self._state())}\n\n")
+                else:
+                    orientation = self.server.tracker.orientation_quat()
+                    events.append(f"event: orientation\ndata: {json.dumps(orientation)}\n\n")
+                self.wfile.write("".join(events).encode())
                 self.wfile.flush()
-                time.sleep(0.05)
+                status_tick = (status_tick + 1) % STATUS_EVERY_TICKS
+                time.sleep(STREAM_INTERVAL_S)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 

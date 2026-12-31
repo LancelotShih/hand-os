@@ -1,6 +1,6 @@
 // Live data from the server, the readouts and the buttons.  Every sensor readout
 // goes through the same functions, once per side.
-let latest = null, state = null;
+let latest = null, state = null, orientationQuat = null;
 let recordingRequestError = null;
 const HIST_S = 20;
 
@@ -94,6 +94,7 @@ function sideStatus(s) {
 
 function showSideState(side) {
   const s = stateOf(side), put = (name, text) => { side.part(name).textContent = text; };
+  put("sidename", s?.sensor_name || SENSORS[side.key]);
   put("status", sideStatus(s));
   put("rate", s && s.connected ? s.rate_hz.toFixed(0) + " readings a second" : "");
   put("ratenum", s ? s.rate_hz.toFixed(0) : "–");
@@ -161,6 +162,13 @@ function showShared() {
   $("tumblefinish").disabled = !s.finish_ready;
   $("bias").textContent = s.bias.map(v => v.toFixed(2)).join(", ");
   $("gaps").textContent = s.gaps;
+  const clipped = s.gyro_clipped_samples, clipStatus = $("gyroclip");
+  clipStatus.hidden = clipped == null;
+  clipStatus.classList.toggle("warning", clipped > 0);
+  const clipText = clipped > 0
+    ? "Gyro clipped. Samples at the sensor limit since startup: " + clipped
+    : "Gyro clipping: 0 samples since startup";
+  if (clipStatus.textContent !== clipText) clipStatus.textContent = clipText;
   if (l) {
     $("turn").textContent = l.turn.toFixed(0) + "°";
     $("ypr").textContent = l.euler.map(v => v.toFixed(0) + "°").join(" / ");
@@ -189,13 +197,21 @@ es.onmessage = e => {
     showSample(side);
   });
 };
+es.addEventListener("orientation", e => {
+  orientationQuat = JSON.parse(e.data);
+});
 es.addEventListener("status", e => {
   state = JSON.parse(e.data);
+  orientationQuat = state.orientation_quat;
   showShared();
-  $("startupstatus").textContent = !state.ambient_ready
-    ? "1. Switch the coil OFF. Calibrate magnetometers if needed, then measure the ambient field."
-    : !state.coil_on ? "2. Switch the electromagnet ON manually, then click Start tracking to confirm and begin."
-    : "Tracking is active by your confirmation; coil power is not sensed or controlled by this app.";
+  if (state.map_needs_rebuild && state.earth) {
+    $("startupstatus").textContent = "Field comparison is ready. Start a new map to resume position tracking.";
+  } else {
+    $("startupstatus").textContent = !state.ambient_ready
+      ? "1. Switch the coil OFF. Calibrate magnetometers if needed, then measure the ambient field."
+      : !state.coil_on ? "2. Switch the electromagnet ON manually, then click Start tracking to confirm and begin."
+      : "Tracking is active by your confirmation; coil power is not sensed or controlled by this app.";
+  }
   $("coilon").disabled = !state.ambient_ready;
   $("coilon").textContent = state.coil_on
     ? "Pause tracking (after switching the coil off)"
@@ -209,7 +225,6 @@ es.addEventListener("status", e => {
 });
 (function frame() {
   const now = performance.now() / 1000;
-  const orientationQuat = state && state.orientation_quat;
   SIDES.forEach(side => {
     while (side.hist.length && side.hist[0].t < now - HIST_S) side.hist.shift();
     drawView(side.part("view"), sampleOf(side), orientationQuat);
