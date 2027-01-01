@@ -19,10 +19,12 @@
     <h2 id="setupheading">Tracking setup</h2>
     <ol class="setup-steps" role="list">
       <li id="ambientstep" aria-current="step">
-        <h3>Measure ambient</h3>
-        <p>Coil off, board still.</p>
+        <h3>Global axes and ambient field</h3>
+        <p id="axesdate">Global axes status loading</p>
+        <p id="axesinstructions">Coil off, board still.</p>
         <div class="step-actions">
-          <button id="capture" class="primary">Measure ambient</button>
+          <button id="capture" hidden disabled>Measure ambient using saved axes</button>
+          <button id="setaxes" class="primary" disabled>Set new global axes</button>
           <button class="info" data-info="measureReferenceField"></button>
         </div>
       </li>
@@ -38,8 +40,7 @@
       </li>
     </ol>
     <div id="mapblock" class="setup-notice" hidden>
-      <span>The saved coil map uses older sensor corrections.</span>
-      <button id="mapoptions" type="button">Open map settings</button>
+      <span>The saved axes use different magnetometer corrections. Set new global axes to continue.</span>
     </div>
     <details id="sensoroptions" class="setup-options">
       <summary>Sensor calibration</summary>
@@ -145,7 +146,6 @@
           <summary>Map settings</summary>
           <div class="option-actions">
             <button id="calclear">Clear points</button>
-            <button id="resetmapaxes">Reset map axes and points</button>
           </div>
         </details>
       </div>

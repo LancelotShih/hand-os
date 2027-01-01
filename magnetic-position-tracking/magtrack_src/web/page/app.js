@@ -23,13 +23,11 @@ $("coilon").onclick = () => {
   if (confirm(prompt)) post("/coil/power", {on});
 };
 $("mapjumpto").onclick = () => $("mappingheading").focus();
-$("mapoptions").onclick = () => {
-  const settings = $("mapsettings");
-  settings.open = true;
-  settings.querySelector("summary").focus();
-};
-$("resetmapaxes").onclick = () => {
-  if (confirm("Reset the map axes and delete its recorded points? Sensor calibration is kept.")) post("/map/new");
+$("setaxes").onclick = () => {
+  const hasMap = Boolean(state?.locate?.frame_id || state?.locate?.points?.length);
+  let prompt = "Switch the coil OFF, align IMU +X and +Y with your grid, and hold the board still.";
+  if (hasMap) prompt += " A successful capture will replace the saved axes and clear its map points.";
+  if (confirm(prompt)) post("/map/axes/capture", {coil_off: true, replace_map: hasMap});
 };
 $("dismissreconnect").onclick = () => post("/warnings/reconnect/dismiss");
 $("tumble").onclick = () => post("/tumble/start");
@@ -162,26 +160,32 @@ function showResult(r, applied) {
 }
 
 function showSetup(s) {
-  const resetMap = $("resetmapaxes");
-  resetMap.disabled = s.coil_on;
-  resetMap.title = s.coil_on ? "Pause tracking before resetting the map." : "";
-
   const measuring = s.capturing === "earth";
+  const saved = s.locate?.frame_id;
+  const date = new Date(s.locate?.axes_set_at ?? NaN);
+  $("axesdate").textContent = !saved ? "Global axes haven’t been set."
+    : Number.isNaN(date.getTime()) ? "Global axes set · date unavailable"
+    : "Global axes set " + date.toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
+  $("axesinstructions").textContent = measuring ? "Hold still with the coil off."
+    : !saved || s.map_needs_rebuild ? "Align IMU +X and +Y with your grid. Keep the coil off."
+    : "Use the saved axes in any board orientation. Keep the coil off.";
   const current = !s.ambient_ready ? "ambientstep" : !s.coil_on ? "trackingstep" : "mappingstep";
   for (const id of ["ambientstep", "trackingstep", "mappingstep"]) {
     const step = $(id);
     if (id === current) step.setAttribute("aria-current", "step");
     else step.removeAttribute("aria-current");
   }
-  $("capture").disabled = measuring || s.tumbling;
-  $("capture").textContent = measuring ? "Measuring…" : "Measure ambient";
-  $("capture").classList.toggle("primary", current === "ambientstep");
-  $("coilon").disabled = !s.ambient_ready || measuring || s.tumbling;
+  $("capture").hidden = !saved;
+  $("capture").disabled = measuring || s.tumbling || s.coil_on || s.map_needs_rebuild;
+  $("capture").classList.toggle("primary", current === "ambientstep" && !!saved && !s.map_needs_rebuild);
+  $("setaxes").disabled = measuring || s.tumbling || s.coil_on;
+  $("setaxes").classList.toggle("primary", !saved || s.map_needs_rebuild);
+  $("coilon").disabled = !s.ambient_ready || measuring || s.tumbling || s.frame_id !== saved;
   $("coilon").textContent = s.coil_on ? "Pause tracking" : "Start tracking";
   $("coilon").classList.toggle("primary", current === "trackingstep");
   $("mapjumpto").disabled = !s.locate;
   $("mapjumpto").classList.toggle("primary", current === "mappingstep");
-  $("mapblock").hidden = !(s.map_needs_rebuild && s.earth && !measuring);
+  $("mapblock").hidden = !(s.map_needs_rebuild && !measuring);
 }
 
 function showShared() {

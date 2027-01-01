@@ -134,7 +134,7 @@ class PCBReading(unittest.TestCase):
         sensor_loop(lambda: pcb, primary, locator, threading.Lock(), feed, log, stop, pcb=True)
 
         primary.update.assert_called_once_with(accel, gyro, field, 10.0, mag_age=10.0 - 9.996)
-        locator.configure_frame.assert_called_once_with(primary.map_frame.return_value)
+        locator.configure_frame.assert_called_once_with(primary.map_frame.return_value, replace=True)
         log.add.assert_called_once_with(10.0, accel, gyro, field, feed.push.call_args.args[0])
         self.assertNotIn("mmc", feed.push.call_args.args[0])
         self.assertEqual(locator.update.call_args.args[0]["coil_field"], field)

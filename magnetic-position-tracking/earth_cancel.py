@@ -78,7 +78,7 @@ def locate_sample(sample, field_estimator, position_estimator, setup_lock):
         if sample["ambient_ready"]:
             frame = field_estimator.map_frame()
             if frame is not None:
-                position_estimator.configure_frame(frame)
+                position_estimator.configure_frame(frame, replace=True)
     sample["locate"] = position_estimator.update(sample)
     # A browser control can invalidate the reading during lookup.
     current = field_estimator.status()

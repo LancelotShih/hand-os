@@ -72,17 +72,15 @@ class GlobalCoordinatePositionEstimator:
             if self.frame is not None and self.coil is None and not self.fitting and distinct >= LOCATE_MIN_POINTS:
                 self._start_fit()
 
-    def has_empty_map(self):
-        with self._lock:
-            return not self._legacy and not self.points and self.coil is None and self._capture is None
-
-    def configure_frame(self, frame):
+    def configure_frame(self, frame, *, replace=False):
         frame = validate_frame(frame)
         with self._lock:
             if self.frame and self.frame["id"] == frame["id"]:
                 return
-            if self.frame and self.points:
-                raise ValueError("Reset map axes and points before changing the saved directions.")
+            if replace:
+                self._clear_points()
+            elif self.frame and self.points:
+                raise ValueError("Set new global axes before changing the saved directions.")
             self.frame = frame
             self._revision += 1
             self._last, self._choices = None, []
@@ -106,7 +104,7 @@ class GlobalCoordinatePositionEstimator:
             if not self.frame or sample.get("frame_id") != self.frame["id"]:
                 return invalid("The measurement and coil model use different map axes. Measure the ambient field again.")
             if sample.get("correction_id") != self.frame["correction_id"]:
-                return invalid("Sensor corrections changed. Reset map axes and points, then record the coil measurements again.")
+                return invalid("Sensor corrections changed. Set new global axes, then record the coil measurements again.")
             if not sample.get("reference_id"):
                 return invalid("The ambient measurement has no identifier. Measure it again.")
             if sample["reference_id"] != self._reference_id:
@@ -271,18 +269,21 @@ class GlobalCoordinatePositionEstimator:
 
     def clear_points(self, new_frame=False):
         with self._lock:
-            self._revision += 1
-            self._selection_revision += 1
-            self._capture, self._last, self.coil, self._lookup = None, None, None, None
-            self.points, self.checks, self._choices = [], [], []
-            self._points_revision = uuid4().hex
-            self.fitting, self._legacy = False, False
-            self.message = None
+            self._clear_points()
             if new_frame:
                 self.frame = None
-            self._reference_id = None
-            self._seen_references.clear()
         self._save()
+
+    def _clear_points(self):
+        self._revision += 1
+        self._selection_revision += 1
+        self._capture, self._last, self.coil, self._lookup = None, None, None, None
+        self.points, self.checks, self._choices = [], [], []
+        self._points_revision = uuid4().hex
+        self.fitting, self._legacy = False, False
+        self.message = None
+        self._reference_id = None
+        self._seen_references.clear()
 
     def _start_fit(self, *, save_without_fit=True):
         self._revision += 1
@@ -410,7 +411,9 @@ class GlobalCoordinatePositionEstimator:
                 nominal = self._preview_lookup.coil
                 coil = Coil(nominal.center, scale_vector(nominal.s, preview_polarity), nominal.half_length)
             return {"preview_polarity": preview_polarity,
-                    "frame_id": self.frame["id"] if self.frame else None, "reference_id": self._reference_id,
+                    "frame_id": self.frame["id"] if self.frame else None,
+                    "axes_set_at": self.frame.get("axes_set_at") if self.frame else None,
+                    "reference_id": self._reference_id,
                     "legacy_calibration": self._legacy,
                     "points": [{"position": list(p.position_cm), "spread_ut": p.max_field_deviation_ut,
                                 "off_mm": c[0], "left_out_mm": c[1]} for p, c in zip(self.points, checks)],

@@ -50,5 +50,9 @@ def validate_frame(value):
     gravity = vector3(value["gravity"], "saved gravity")
     ambient = vector3(value["ambient_field"], "saved ambient field")
     align_vectors(gravity, ambient, gravity, ambient)
-    return {"id": value["id"], "gravity": gravity, "ambient_field": ambient,
-            "correction_id": value["correction_id"]}
+    frame = {"id": value["id"], "gravity": gravity, "ambient_field": ambient,
+             "correction_id": value["correction_id"]}
+    axes_set_at = value.get("axes_set_at")
+    if isinstance(axes_set_at, str):
+        frame["axes_set_at"] = axes_set_at
+    return frame

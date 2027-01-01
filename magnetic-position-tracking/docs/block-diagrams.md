@@ -67,7 +67,7 @@ flowchart TD
     Fit --> FieldEstimator["Field estimator<br/>Active corrections and ambient state"]
     Fit --> Store["CalibrationFile<br/>Corrections, last tumble, PCB mounting"]
     Store -->|"Load at startup"| FieldEstimator
-    HTTP -->|"Measure ambient with coil off"| Ref["ReferenceCapture<br/>Capture background and align map directions"]
+    HTTP -->|"Capture ambient or set axes with coil off"| Ref["ReferenceCapture<br/>Capture background and align map directions"]
     Ref --> FieldEstimator
     HTTP -->|"Confirm coil state"| FieldEstimator
     HTTP -->|"Record, edit, or clear points"| PositionEstimator["Position estimator<br/>Map frame, points, and current position"]
@@ -80,8 +80,9 @@ flowchart TD
 ```
 
 For a new map, align the IMU's +X and +Y with the bench grid before starting
-the first coil-off ambient capture. Hold the board still throughout the capture.
-That orientation sets the global X, Y and Z directions. The coil center defines
+**Set new global axes** with the coil off. Hold the board still throughout
+the capture. That orientation sets the global X, Y and Z directions. The
+setup panel shows the date of that capture. The coil center defines
 the position origin. Later captures can recover the saved directions from
 gravity and the ambient field. Editing a point changes its entered XYZ
 and keeps its captured field for the next fit. See

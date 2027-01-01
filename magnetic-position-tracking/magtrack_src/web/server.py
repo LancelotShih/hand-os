@@ -98,6 +98,8 @@ class Handler(BaseHTTPRequestHandler):
         loc = self.server.position_estimator
         xyz = lambda b: [b.get("x"), b.get("y"), b.get("z")] if all(k in b for k in "xyz") else []
         return {"/ambient/capture": lambda b: self._capture_ambient(b.get("coil_off")),
+                "/map/axes/capture": lambda b: self._capture_ambient(
+                    b.get("coil_off"), set_new_axes=True, confirm_replace=b.get("replace_map")),
                 "/coil/power": lambda b: self._coil_power(b.get("on")),
                 "/locate/choose": lambda b: self._choose_position(xyz(b), b.get("reference_id")),
                 "/locate/point": lambda b: self._capture_point(xyz(b)),
@@ -118,8 +120,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = {"ok": False, "error": str(e)}
             self._send(json.dumps(body).encode(), "application/json")
             return
-        fn = {"/map/new": self._new_map,
-              "/warnings/reconnect/dismiss": t.dismiss_reconnect_warning,
+        fn = {"/warnings/reconnect/dismiss": t.dismiss_reconnect_warning,
               "/calibration/toggle": self._toggle_calibration,
               "/tumble/start": self._tumble_start, "/tumble/finish": t.tumble_finish,
               "/tumble/cancel": t.tumble_cancel, "/calibration/reset": self._reset_calibration,
@@ -167,13 +168,21 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
 
-    def _capture_ambient(self, coil_off):
+    def _capture_ambient(self, coil_off, *, set_new_axes=False, confirm_replace=False):
         if coil_off is not True:
             raise ValueError("Confirm that the electromagnet is switched off.")
         s = self.server
         with s.setup_lock:
-            s.field_estimator.capture_reference_field(coil_off_confirmed=True,
-                                              replace_empty_frame=s.position_estimator.has_empty_map())
+            status = s.field_estimator.status()
+            if set_new_axes:
+                if status["coil_on"]:
+                    raise ValueError("Pause tracking with the coil off before setting new global axes.")
+                saved_map = s.position_estimator.status()
+                if (saved_map["frame_id"] or saved_map["points"]) and confirm_replace is not True:
+                    raise ValueError("Confirm that setting new axes replaces the saved map.")
+            elif not status["frame_id"] or status["map_needs_rebuild"]:
+                raise ValueError("Set new global axes before measuring ambient.")
+            s.field_estimator.capture_reference_field(coil_off_confirmed=True, set_new_axes=set_new_axes)
             s.position_estimator.forget_position()
 
     def _coil_power(self, on):
@@ -181,6 +190,9 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("State whether the electromagnet is on or off.")
         s = self.server
         with s.setup_lock:
+            status = s.field_estimator.status()
+            if on and status["ambient_ready"] and status["frame_id"] != s.position_estimator.status()["frame_id"]:
+                raise ValueError("Wait for the new global axes before starting tracking.")
             s.field_estimator.set_coil_power(on)
             if not on:
                 s.position_estimator.forget_position()
@@ -198,14 +210,6 @@ class Handler(BaseHTTPRequestHandler):
             if not status["ambient_ready"] or not status["coil_on"]:
                 raise ValueError("Finish the coil-off ambient measurement, then switch the coil on and confirm it before recording.")
             s.position_estimator.capture_point(position)
-
-    def _new_map(self):
-        s = self.server
-        with s.setup_lock:
-            if s.field_estimator.status()["coil_on"]:
-                raise ValueError("Pause tracking with the coil off before resetting the map.")
-            s.field_estimator.new_map()
-            s.position_estimator.clear_points(new_frame=True)
 
     def _toggle_calibration(self):
         field_estimator = self.server.field_estimator

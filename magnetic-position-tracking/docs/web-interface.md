@@ -13,7 +13,7 @@ Serves the page, streams samples, takes button clicks. Standard library `http.se
 | Method | Routes |
 |---|---|
 | GET | `/state`, `/stream`, `/tumble`, `/logs/<name>/<file>`, page assets |
-| POST | `/ambient/capture`, `/coil/power`, `/map/new`, `/warnings/reconnect/dismiss` |
+| POST | `/ambient/capture`, `/map/axes/capture`, `/coil/power`, `/warnings/reconnect/dismiss` |
 | POST | `/locate/{choose,point,cancel,edit,remove,clear}`, `/locate/preview/flip` |
 | POST | `/tumble/{start,finish,cancel}`, `/calibration/toggle`, `/calibration/reset`, `/log/{start,stop}` |
 

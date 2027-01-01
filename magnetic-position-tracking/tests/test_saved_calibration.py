@@ -153,9 +153,11 @@ class SavedCalibration(unittest.TestCase):
     def test_current_coil_data_loads_without_rounding(self):
         data = self.coil_data()
         data["points"][0]["coil_field_ut"][0] = 1.123456789
+        data["frame"]["axes_set_at"] = "2026-12-31T16:25:00+00:00"
         self.write(self.path, data)
         locator = GlobalCoordinatePositionEstimator(self.path)
         self.assertIsNone(locator.message)
+        self.assertEqual(locator.status()["axes_set_at"], data["frame"]["axes_set_at"])
         self.assertEqual(locator.points[0].coil_field_ut[0], 1.123456789)
         self.assertEqual(locator.checks, [(0.1, None)])
         locator._save()

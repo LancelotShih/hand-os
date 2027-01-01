@@ -72,19 +72,19 @@ reports when the board is not turning. This is its zero-rate estimate, called
 Saved calibration loads automatically. Use **Tracking setup** at the top of
 the page in this order:
 
-1. With the coil off and the board still, click **Measure ambient**.
+1. With the coil off and the board still, choose **Measure ambient using saved
+   axes** to reuse a compatible map. Choose **Set new global axes** to establish
+   or replace the directions. Align IMU +X and +Y with your bench grid first.
 2. Switch the coil on, then click **Start tracking**.
 3. Open **Go to mapping** to record points at known XYZ positions.
 
 For new sensor corrections, open **Sensor calibration** and follow the
 [magnetometer calibration instructions](#magnetometer-calibration).
-After recalibration, measure the ambient field again with the coil off to
-restore the measured-versus-reference display. If corrections changed and the
-map has no measurements or fitted coil, the capture replaces its saved axes.
-To replace an existing coil calibration, pause tracking with the coil off,
-then use **Reset map axes and points** under **Map settings**. This clears the
-measurements and axes so you can calibrate the coil again. It also lets you
-deliberately choose different axes for an empty map.
+After recalibration, set new global axes if the saved directions use different
+corrections. The app replaces the old axes and clears their map points only after
+a successful capture. The setup panel shows when the saved axes were set. A
+normal ambient recapture keeps that date. Older saved maps show that the date
+is unavailable.
 The application neither senses nor controls the physical coil power; its
 `coil_on` status records the user's confirmation.
 
@@ -246,13 +246,12 @@ Heading is rotation around vertical; tilt describes leaning away from level.
 | Magnetometer coordinates | X, Y, and Z as reported by the magnetometer | AK09916 or MMC5983MA driver |
 | IMU coordinates | X, Y, and Z fixed to the IMU | `icm20948.mag_to_body` for AK09916; `GlobalCoordinateFieldEstimator.axes` for MMC |
 | Level axes | Initial accelerometer direction mapped to +z; heading arbitrary | `GlobalCoordinateFieldEstimator._q`, board to level |
-| Global directions | IMU X, Y, and Z directions at the first successful coil-off capture | Saved gravity, ambient vector, and frame ID |
+| Global directions | IMU X, Y, and Z directions at a successful **Set new global axes** capture | Saved gravity, ambient vector, frame ID, and capture date |
 | Global position | Global directions with origin at the measured coil center | Centimeters from the coil center to the active magnetometer |
 
 There is no required starting location. An ambient recapture recovers the
-saved directions without changing the coil origin. **Reset map axes and points** under **Map settings**
-clears the directions and measurements so the next successful capture can
-define a different frame.
+saved directions without changing the coil origin. **Set new global axes**
+replaces the frame and its map points after a successful capture.
 
 The coordinate origin remains the measured coil center, even if the fitted
 model's `Coil.center` moves slightly away from zero. `from_coil_cm` is distance
@@ -381,7 +380,7 @@ orientation of later samples too.
 **Calculate and save corrections** requires at least 500 accepted readings
 and 10 of 26 field directions. After saving, keep the coil off, set the board
 down, and click
-**Measure ambient** to restore the field comparison.
+the applicable ambient capture action to restore the field comparison.
 
 The fit works as follows:
 
@@ -449,14 +448,14 @@ orientation updates while the coil is on.
 | Operation | What actually changes |
 |---|---|
 | Startup | Loads saved corrections and map data, then waits for a coil-off ambient capture |
-| Measure ambient | Captures a new reference, restores saved map directions, and clears position history. Replaces stale directions when the map contains no measurements or fitted coil. |
+| Measure ambient using saved axes | Captures a new reference in a compatible saved frame and clears position history. Keeps the global axes and their date. |
 | Confirm coil state | Updates the software coil state. The Pi does not sense or switch coil power. |
 | Calculate and save corrections | Fits and stores the sensor corrections, invalidates the field reference, and requires another coil-off capture |
-| Apply or clear sensor corrections | Invalidates the reference. Incompatible coil maps require a new map, unless the existing map is empty. |
+| Apply or clear sensor corrections | Invalidates the reference. An incompatible saved frame requires **Set new global axes**, even when the map is empty. |
 | Record field at entered position | Averages absolute coil fields and rejects captures that vary too much |
 | Edit coordinates | Keeps the original field and capture spread, saves the updated XYZ while fitting, and resumes an unfinished fit on startup |
 | Clear points | Clears measurements and fits while retaining the map directions |
-| Reset map axes and points | Clears directions and coil measurements, retaining the sensor calibration |
+| Set new global axes | Captures ambient in the held IMU directions. On success replaces the frame, dates it, and clears old coil measurements and fit. |
 
 Capture requires at least `CAPTURE_S` (0.3 s) and `CAPTURE_MIN_MAG` (20) fresh
 readings, restarting beyond 15 degrees from its starting pose. It averages in
@@ -484,7 +483,7 @@ assumed polarity until you choose the matching setting or fit a model. [Magnetic
 1. Mark the **center of the coil** as `(0, 0, 0)`. For a new tabletop map, set
    the PCB face up and square to your ruler grid and verify the
    [directions on the PCB](assets/sensor-pcb-map-axes.svg).
-2. With the coil off, hold the PCB still and click **Measure ambient**. The first successful capture establishes the map axes. Then turn
+2. With the coil off, hold the PCB still and choose **Set new global axes** for a new map or **Measure ambient using saved axes** for a compatible saved map. Then turn
    the coil on and click **Start tracking**.
    PCB mode shows a position preview before you record any points. It assumes
    a 5 cm coil centered at the origin along X, with strength based on the bench

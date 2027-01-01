@@ -8,9 +8,11 @@ for switch and channel selection.
    Rotate the PCB slowly through different orientations and save the corrections
    once the app has enough readings. Use **Magnetometer fit** to compare the raw
    and corrected readings. [Magnetometer calibration](magnetometer-calibration.md)
-2. With the coil off and the PCB still, click **Measure ambient**. For a new
-   map, align the PCB with the ruler grid before capturing. Turn the coil on
-   and click **Start tracking**. [Map directions and coil placement](architecture.md#position-setup)
+2. With the coil off and the PCB still, click **Measure ambient using saved
+   axes** to keep your map. To make a new map, align IMU +X and +Y with the
+   ruler grid, then click **Set new global axes**. A successful capture replaces
+   the old axes and points. The setup panel shows when the axes were set.
+   Turn the coil on and click **Start tracking**. [Map directions and coil placement](architecture.md#position-setup)
 3. Measure from the coil center to the active MMC and record points at known
    XYZ coordinates in centimeters. Use different heights. Check the fitted
    map at positions you left out of the fit. [Coil position tracking](coil-position-tracking.md)

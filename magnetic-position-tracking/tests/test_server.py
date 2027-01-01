@@ -129,7 +129,8 @@ class Server(unittest.TestCase):
         self.assertFalse(self.post("/coil/power", {"on": True})["ok"])
         self.assertFalse(self.post("/locate/point", {"x": 3, "y": 4, "z": 5})["ok"])
         self.assertFalse(self.post("/ambient/capture", {"coil_off": False})["ok"])
-        self.assertTrue(self.post("/ambient/capture", {"coil_off": True})["ok"])
+        self.assertFalse(self.post("/ambient/capture", {"coil_off": True})["ok"])
+        self.assertTrue(self.post("/map/axes/capture", {"coil_off": True})["ok"])
         ambient = (12, 23, 34)
 
         def acquire(start, count, field):
@@ -147,7 +148,16 @@ class Server(unittest.TestCase):
             sensor_loop(lambda: pcb, tracker, locator, self.server.setup_lock, self.feed, self.log, stop, pcb=True)
 
         acquire(0, 60, ambient)
-        self.assertTrue(json.loads(self.get("/state"))["ambient_ready"])
+        state = json.loads(self.get("/state"))
+        self.assertTrue(state["ambient_ready"])
+        saved_axes = state["locate"]["frame_id"]
+        axes_set_at = state["locate"]["axes_set_at"]
+        self.assertRegex(axes_set_at, r"^\d{4}-\d{2}-\d{2}T")
+        self.assertTrue(self.post("/ambient/capture", {"coil_off": True})["ok"])
+        acquire(60, 60, ambient)
+        state = json.loads(self.get("/state"))
+        self.assertEqual(state["locate"]["frame_id"], saved_axes)
+        self.assertEqual(state["locate"]["axes_set_at"], axes_set_at)
         coil_off = self.feed.since(0)[-1]
         self.assertEqual(coil_off["error_ut"], 0.0)
         self.assertIsNone(coil_off["coil_field"])
@@ -156,20 +166,36 @@ class Server(unittest.TestCase):
         expected = (12, 2, 1)
         coil_field = locator._preview_lookup.coil.field(expected)
         measured_field = tuple(a + b for a, b in zip(ambient, coil_field))
-        acquire(60, MMC_BLOCK_SAMPLES, measured_field)
+        acquire(120, MMC_BLOCK_SAMPLES, measured_field)
         sample, = self.feed.since(coil_off["seq"])
         self.assertTrue(sample["locate"]["preview"])
         for measured, wanted in zip(sample["locate"]["position"], expected):
             self.assertAlmostEqual(measured, wanted, delta=0.05)
         self.assertTrue(self.post("/locate/point", {"x": 3, "y": 4, "z": 5})["ok"])
         self.assertFalse(self.post("/locate/choose", {"x": 3, "y": 4, "z": 5, "reference_id": "stale"})["ok"])
-        blocked_reset = self.post("/map/new")
+        capture = {"coil_off": True, "replace_map": True}
+        blocked_reset = self.post("/map/axes/capture", capture)
         self.assertFalse(blocked_reset["ok"])
         self.assertIn("Pause tracking", blocked_reset["error"])
         self.assertTrue(json.loads(self.get("/state"))["coil_on"])
         self.assertTrue(self.post("/coil/power", {"on": False})["ok"])
-        self.assertTrue(self.post("/map/new")["ok"])
-        self.assertFalse(json.loads(self.get("/state"))["ambient_ready"])
+        locator.points.append(CoilCalibrationMeasurement((4, 5, 6), (12, 23, 34), 0.2))
+        self.assertFalse(self.post("/map/axes/capture", {"coil_off": True})["ok"])
+
+        self.assertTrue(self.post("/map/axes/capture", capture)["ok"])
+        acquire(123, 60, (0, 0, 40))  # Parallel to gravity, so this attempt fails.
+        state = json.loads(self.get("/state"))
+        self.assertFalse(state["ambient_ready"])
+        self.assertEqual(state["locate"]["frame_id"], saved_axes)
+        self.assertEqual(state["locate"]["axes_set_at"], axes_set_at)
+        self.assertEqual(len(state["locate"]["points"]), 1)
+
+        self.assertTrue(self.post("/map/axes/capture", capture)["ok"])
+        acquire(183, 60, ambient)
+        state = json.loads(self.get("/state"))
+        self.assertTrue(state["ambient_ready"])
+        self.assertNotEqual(state["locate"]["frame_id"], saved_axes)
+        self.assertEqual(state["locate"]["points"], [])
         self.assertTrue(self.post("/calibration/toggle")["ok"])
         self.assertTrue(self.post("/tumble/start")["ok"])
         self.assertTrue(self.post("/tumble/cancel")["ok"])

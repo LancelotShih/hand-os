@@ -10,6 +10,7 @@ import math
 import threading
 import uuid
 from collections import deque
+from datetime import datetime, timezone
 
 from magtrack_src.tracking.reference_capture import ReferenceCapture
 from magtrack_src.calibration.mounting import fit_axes
@@ -71,7 +72,7 @@ class GlobalCoordinateFieldEstimator:
         self._tumble_rejected_points = 0
         self.tumble_result = None
         self._require_coil_off = require_coil_off
-        self._replace_empty_frame = False
+        self._set_new_axes = False
         self._map_frame = validate_frame(map_frame) if map_frame is not None else None
         self._ambient_ready = False
         self._coil_on = False
@@ -214,7 +215,7 @@ class GlobalCoordinateFieldEstimator:
             return
         self._capture = None
         u, q = done
-        replace_empty_frame, self._replace_empty_frame = self._replace_empty_frame, False
+        set_new_axes, self._set_new_axes = self._set_new_axes, False
         offset = self._offset_now
         corrected = mat_vec(self.axes, sub(u, offset)) if offset is not None else None
         if not self._require_coil_off:
@@ -223,15 +224,16 @@ class GlobalCoordinateFieldEstimator:
         try:
             if corrected is None or not self.mounted:
                 raise ValueError("Complete magnetometer calibration and mounting alignment before measuring the ambient field.")
-            if self._map_frame is None or (replace_empty_frame and self._map_needs_rebuild()):
+            if self._map_frame is None or set_new_axes:
                 align_vectors(self._gravity, corrected, self._gravity, corrected)
                 self._map_frame = {"id": uuid.uuid4().hex, "gravity": self._gravity,
-                                   "ambient_field": corrected, "correction_id": self._correction_id()}
+                                   "ambient_field": corrected, "correction_id": self._correction_id(),
+                                   "axes_set_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             elif self._map_needs_rebuild():
                 # Compare fields in the new capture's axes while keeping the
                 # old coil model and its incompatible corrections out of use.
                 self._set_reference(q, corrected)
-                self.message = "Sensor corrections changed. Field comparison is ready. Reset map axes and points to resume position tracking."
+                self.message = "Sensor corrections changed. Field comparison is ready. Set new global axes to resume position tracking."
                 self._reconnect_warning = False
                 return
             board_to_map = align_vectors(self._gravity, corrected, self._map_frame["gravity"],
@@ -280,7 +282,7 @@ class GlobalCoordinateFieldEstimator:
             self.message = "New map: calibrate the sensors if needed, then measure the ambient field with the coil off."
 
     def _invalidate_ambient(self):
-        self._replace_empty_frame = False
+        self._set_new_axes = False
         self.reference_field = None
         self._ambient_ready = False
         self._reference_id = None
@@ -292,17 +294,21 @@ class GlobalCoordinateFieldEstimator:
         with self._lock:
             self._reconnect_warning = False
 
-    def capture_reference_field(self, coil_off_confirmed=False, *, replace_empty_frame=False):
+    def capture_reference_field(self, coil_off_confirmed=False, *, set_new_axes=False):
         """Explicit coil-off capture in the application; generic diagnostic capture otherwise."""
         with self._lock:
             if self._require_coil_off and coil_off_confirmed is not True:
                 raise ValueError("Confirm that the electromagnet is switched off before measuring the ambient field.")
+            if self._capture is not None and self._require_coil_off:
+                raise ValueError("An ambient capture is already in progress.")
+            if set_new_axes and self._coil_on:
+                raise ValueError("Pause tracking with the coil off before setting new global axes.")
             if self._tumble is not None:
                 raise ValueError("Finish or cancel sensor calibration first.")
             self._ambient_ready = False
             self._coil_on = False
             self.message = None
-            self._replace_empty_frame = replace_empty_frame
+            self._set_new_axes = set_new_axes
             self._capture = ReferenceCapture()
 
     def set_calibration(self, on):

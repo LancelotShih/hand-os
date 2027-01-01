@@ -267,7 +267,7 @@ class CoilOffWorkflow(unittest.TestCase):
                 tracker.tumble_start()
                 tracker.tumble_finish()
                 self.assertIsNone(tracker.reference_field)
-                tracker.capture_reference_field(coil_off_confirmed=True, replace_empty_frame=locator.has_empty_map())
+                tracker.capture_reference_field(coil_off_confirmed=True)
                 board.still(0.5)
                 sample = board.samples[-1]
                 self.assertIsNotNone(sample["predicted"])
@@ -284,21 +284,26 @@ class CoilOffWorkflow(unittest.TestCase):
         with self.assertRaises(ValueError):
             tracker.set_coil_power(True)
 
-    def test_stale_empty_map_is_replaced_by_a_successful_ambient_capture(self):
+    def test_stale_empty_map_is_replaced_only_when_setting_new_axes(self):
         tracker = GlobalCoordinateFieldEstimator(OFFSET, GYRO_BIAS, require_coil_off=True)
         locator = GlobalCoordinatePositionEstimator(preview=True)
         board = SimBoard(tracker, locator=locator)
-        tracker.capture_reference_field(coil_off_confirmed=True, replace_empty_frame=locator.has_empty_map())
+        tracker.capture_reference_field(coil_off_confirmed=True)
         board.still(0.5)
         previous_frame = locator.frame
         self.assertIsNotNone(previous_frame)
 
-        tracker.capture_reference_field(coil_off_confirmed=True, replace_empty_frame=locator.has_empty_map())
+        tracker.capture_reference_field(coil_off_confirmed=True)
         board.still(0.5)
         self.assertEqual(locator.frame, previous_frame)
 
         tracker.set_calibration(False)
-        tracker.capture_reference_field(coil_off_confirmed=True, replace_empty_frame=locator.has_empty_map())
+        tracker.capture_reference_field(coil_off_confirmed=True)
+        board.still(0.5)
+        self.assertEqual(locator.frame, previous_frame)
+        self.assertTrue(tracker.status()["map_needs_rebuild"])
+
+        tracker.capture_reference_field(coil_off_confirmed=True, set_new_axes=True)
         board.still(0.5)
         self.assertNotEqual(locator.frame["id"], previous_frame["id"])
         self.assertEqual(locator.frame, tracker.map_frame())
