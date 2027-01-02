@@ -171,9 +171,9 @@ function positionState(state) {
   const preview = s.preview_polarity != null;
   $("positionpreview").hidden = !preview;
   const n = s.points.length, distinct = s.distinct_points ?? n;
-  $("calcapture").disabled = s.capturing || !state.ambient_ready || !state.coil_on || s.legacy_calibration;
+  $("calcapture").disabled = s.capturing || !state.ambient_ready || !state.coil_on;
   $("calcancel").style.display = s.capturing ? "" : "none";
-  $("calclear").disabled = (!n && !s.legacy_calibration) || s.capturing;
+  $("calclear").disabled = !n || s.capturing;
   $("calstatus").textContent = s.message || (s.capturing ? "Recording the field. Hold still: " + Math.round(s.capture_done * 100) + "%"
     : s.fitting ? "Fitting the coil model and building the field lookup table..."
     : distinct < s.min_points ? distinct + " distinct positions recorded; at least " + s.min_points + " are needed. Use different positions and heights." : "");
@@ -245,9 +245,9 @@ function drawPosition() {
 
   posState.points.forEach((pt, i) => {
     const q = px(pt.position);
-    g.strokeStyle = css("--pred"); g.lineWidth = 1.5;
+    g.strokeStyle = css("--saved-ambient"); g.lineWidth = 1.5;
     g.beginPath(); g.arc(q[0], q[1], 4, 0, 7); g.stroke();
-    label(q, String(i + 1), css("--pred"));
+    label(q, String(i + 1), css("--saved-ambient"));
   });
 
   for (let i = 1; i < posTrail.length; i++) {

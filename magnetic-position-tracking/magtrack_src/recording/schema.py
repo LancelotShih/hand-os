@@ -7,7 +7,7 @@ RAW_COLUMNS = ["t_s", "ax_g", "ay_g", "az_g", "gx_dps", "gy_dps", "gz_dps",
                "mx_ut", "my_ut", "mz_ut"]
 SAMPLE_COLUMNS = ["t_s", "qw", "qx", "qy", "qz", "yaw_deg", "pitch_deg", "roll_deg", "turn_deg",
                   "measured_x_ut", "measured_y_ut", "measured_z_ut",
-                  "predicted_x_ut", "predicted_y_ut", "predicted_z_ut",
+                  "saved_coil_off_ambient_x_ut", "saved_coil_off_ambient_y_ut", "saved_coil_off_ambient_z_ut",
                   "error_x_ut", "error_y_ut", "error_z_ut", "error_ut",
                   "error_deg", "calibration_on",
                   "pos_x_cm", "pos_y_cm", "pos_z_cm", "position_history_based", "position_ambiguous",
@@ -38,7 +38,7 @@ def sample_row(t, s):
     locate = s.get("locate") or {}
     position = None if locate.get("preview") else locate.get("position")
     return format_cells([t, *s["quat"], *s["euler"], s["turn"], *s["measured"],
-                   *(s["predicted"] or [None] * 3), *(s["error"] or [None] * 3), s["error_ut"],
+                   *(s["saved_coil_off_ambient_field_ut"] or [None] * 3), *(s["error"] or [None] * 3), s["error_ut"],
                    s.get("error_deg"), s.get("calibration_on"),
                    *(position or [None] * 3), locate.get("history_based"), locate.get("ambiguous"),
                    s.get("reconnect_warning"),

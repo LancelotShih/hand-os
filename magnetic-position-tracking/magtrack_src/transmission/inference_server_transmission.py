@@ -48,7 +48,7 @@ def pack_packet(timestamp_ms, thumb_mm, index_mm, quat):
 
 def packet_for_sample(sample, timestamp_ms):
     """Return a packet when the sample is calibrated and has a valid position."""
-    if sample.get("calibration_on") is not True or sample.get("predicted") is None:
+    if sample.get("calibration_on") is not True or sample.get("saved_coil_off_ambient_field_ut") is None:
         return None
 
     locate = sample.get("locate")

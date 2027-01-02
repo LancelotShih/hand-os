@@ -49,7 +49,7 @@ class GlobalCoordinateFieldEstimator:
         self._block_samples = block_samples
         self.gains = tuple(gains)                 # per-axis, applied to every reading first
         self.offset = offset                      # d, or None until a tumble
-        self.reference_field = None               # fixed captured total field, in reference axes
+        self.saved_coil_off_ambient_field_ut = None               # coil-off measurement in global coordinates
         self.bias = tuple(bias)
         self.message = None
         self.gaps = 0
@@ -182,26 +182,26 @@ class GlobalCoordinateFieldEstimator:
         measured = tuple(sum(v[i] for v in self._block) / n for i in range(3))
         self._block = []
         yaw, pitch, roll = quat_to_euler(q_rel)
-        # Legacy output names: predicted/predicted_mag serialize reference_field.
         out = {"quat": [round(v, 4) for v in q_rel],
                "euler": [round(yaw, 1), round(pitch, 1), round(roll, 1)],
                "turn": round(self._turn, 1),
                "measured": [round(v, 2) for v in measured],
                "measured_mag": round(norm(measured), 2),
-               "predicted": None, "error": None, "error_ut": None, "error_deg": None,
+               "saved_coil_off_ambient_field_ut": None, "error": None, "error_ut": None, "error_deg": None,
                "calibration_on": self.use_calibration}
         out.update(frame_id=self._map_frame["id"] if self._map_frame else None,
                    reference_id=self._reference_id, correction_id=self._correction_id(),
                    ambient_ready=self._ambient_ready, coil_on=self._coil_on,
                    reconnect_warning=self._reconnect_warning, coil_field=None)
-        if self.reference_field is not None and offset is not None:
-            error = sub(measured, self.reference_field)
+        saved_ambient = self.saved_coil_off_ambient_field_ut
+        if saved_ambient is not None and offset is not None:
+            error = sub(measured, saved_ambient)
             size = norm(error)
-            off_by = angle_deg(measured, self.reference_field)
+            off_by = angle_deg(measured, saved_ambient)
             self._peak = max(self._peak, size)
             self._peak_deg = max(self._peak_deg, off_by)
-            out.update(predicted=[round(v, 2) for v in self.reference_field],
-                       predicted_mag=round(norm(self.reference_field), 2),
+            out.update(saved_coil_off_ambient_field_ut=[round(v, 2) for v in saved_ambient],
+                       saved_coil_off_ambient_field_magnitude_ut=round(norm(saved_ambient), 2),
                        error=[round(v, 2) for v in error],
                        error_ut=round(size, 2), peak=round(self._peak, 2),
                        error_deg=round(off_by, 2), peak_deg=round(self._peak_deg, 2))
@@ -219,7 +219,7 @@ class GlobalCoordinateFieldEstimator:
         offset = self._offset_now
         corrected = mat_vec(self.axes, sub(u, offset)) if offset is not None else None
         if not self._require_coil_off:
-            self._set_reference(q, corrected)
+            self._save_ambient_measurement(q, corrected)
             return
         try:
             if corrected is None or not self.mounted:
@@ -227,31 +227,31 @@ class GlobalCoordinateFieldEstimator:
             if self._map_frame is None or set_new_axes:
                 align_vectors(self._gravity, corrected, self._gravity, corrected)
                 self._map_frame = {"id": uuid.uuid4().hex, "gravity": self._gravity,
-                                   "ambient_field": corrected, "correction_id": self._correction_id(),
+                                   "global_axes_coil_off_ambient_field_ut": corrected, "correction_id": self._correction_id(),
                                    "axes_set_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             elif self._map_needs_rebuild():
                 # Compare fields in the new capture's axes while keeping the
                 # old coil model and its incompatible corrections out of use.
-                self._set_reference(q, corrected)
+                self._save_ambient_measurement(q, corrected)
                 self.message = "Sensor corrections changed. Field comparison is ready. Set new global axes to resume position tracking."
                 self._reconnect_warning = False
                 return
             board_to_map = align_vectors(self._gravity, corrected, self._map_frame["gravity"],
-                                         self._map_frame["ambient_field"])
+                                         self._map_frame["global_axes_coil_off_ambient_field_ut"])
             reference_q = quat_mul(q, quat_conj(board_to_map))
-            self._set_reference(reference_q, quat_rotate(board_to_map, corrected))
+            self._save_ambient_measurement(reference_q, quat_rotate(board_to_map, corrected))
             self._ambient_ready = True
             self._reconnect_warning = False
         except ValueError as error:
             self._ambient_ready = False
             self.message = str(error)
 
-    def _set_reference(self, q, reference_field):
+    def _save_ambient_measurement(self, q, field_ut):
         self._q_ref = q
         self._capture_q = self._q
         self._reference_id = uuid.uuid4().hex
         self._t_ref = self._last_t
-        self.reference_field = reference_field
+        self.saved_coil_off_ambient_field_ut = field_ut
         self._block = []
         self._peak = self._peak_deg = 0.0
 
@@ -283,7 +283,7 @@ class GlobalCoordinateFieldEstimator:
 
     def _invalidate_ambient(self):
         self._set_new_axes = False
-        self.reference_field = None
+        self.saved_coil_off_ambient_field_ut = None
         self._ambient_ready = False
         self._reference_id = None
         self._coil_on = False
@@ -294,7 +294,7 @@ class GlobalCoordinateFieldEstimator:
         with self._lock:
             self._reconnect_warning = False
 
-    def capture_reference_field(self, coil_off_confirmed=False, *, set_new_axes=False):
+    def capture_ambient_field(self, coil_off_confirmed=False, *, set_new_axes=False):
         """Explicit coil-off capture in the application; generic diagnostic capture otherwise."""
         with self._lock:
             if self._require_coil_off and coil_off_confirmed is not True:
@@ -404,7 +404,7 @@ class GlobalCoordinateFieldEstimator:
             with self._lock:
                 self._calibration_revision += 1
                 self.gains = (1.0, 1.0, 1.0)
-                self.offset = self.reference_field = None
+                self.offset = self.saved_coil_off_ambient_field_ut = None
                 self._invalidate_ambient()
                 self.bias = (0.0, 0.0, 0.0)
                 self._tumble = self.tumble_result = None
@@ -451,10 +451,9 @@ class GlobalCoordinateFieldEstimator:
             age = None
             if self._t_ref is not None and self._last_t is not None:
                 age = round(self._last_t - self._t_ref, 1)
-            # Historical JSON keys/stage value retained for existing clients/logs.
             return {
                 "orientation_quat": self._orientation_quat(),
-                "capturing": "earth" if c else None,
+                "capturing": "coil_off_ambient" if c else None,
                 "ambient_ready": self._ambient_ready,
                 "map_needs_rebuild": self._map_needs_rebuild(),
                 "coil_on": self._coil_on,
@@ -481,7 +480,7 @@ class GlobalCoordinateFieldEstimator:
                 "mounted": self.mounted,
                 "have_offset": self.offset is not None,
                 "offset": None if self.offset is None else [round(v, 2) for v in self.offset],
-                "earth": None if self.reference_field is None else [round(v, 2) for v in self.reference_field],
+                "saved_coil_off_ambient_field_ut": None if self.saved_coil_off_ambient_field_ut is None else [round(v, 2) for v in self.saved_coil_off_ambient_field_ut],
                 "bias": [round(v, 3) for v in self.bias],
                 "ref_age_s": age,
                 "gaps": self.gaps,

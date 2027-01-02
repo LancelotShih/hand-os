@@ -116,18 +116,18 @@ Earlier reviews and plans are in [trash](trash/).
 Follow the [documentation rules](documentation-rules.md) when writing guides or diagrams.
 
 - Stdlib only (plus `smbus2` in `hardware/` and `websockets` for the laptop stream. ). Plain tuples, no numpy, so it runs on the Pi as is.
-- Use **orientation** consistently for 3D rotation. `ambient_field` means the assumed uniform,
-  steady background (Earth plus other constant contributions). `reference_field`
-  means the corrected field captured with the coil off in the app.
-  Keep those concepts distinct. Legacy JSON/CSV keys `earth` and `predicted`
-  are compatibility names for the captured reference, not an Earth-only estimate.
+- Use **orientation** for the board's 3D rotation.
+- **Coil-off ambient field** is the physical background. The **saved coil-off
+  ambient measurement** is the captured vector used for subtraction. See the
+  [field names](architecture.md#field-names-in-code-and-saved-output) for JSON
+  and CSV names.
 - Pure logic stays free of I/O and gets a test against `tests/sim/sim_board.py`.
 - Keep bench instructions in the user guide and current system behavior in
   architecture. Topic guides describe local contracts.
 - Prioritize human understanding over short labels in the page, help text,
   reports, and documentation. Name the quantity and what it compares. Use
-  "angle between measured and reference fields" and "difference between measured
-  and reference fields"; reserve "error" for a stated comparison against a model
+  "angle to saved coil-off ambient measurement" and "difference from saved
+  coil-off ambient measurement." Reserve "error" for a stated comparison against a model
   or independently known value. Define mathematical terms where they are used.
   Distinguish board rotation, field angles, sensor correction, reference
   measurement, and coil-model calibration. Do not call model sensitivity

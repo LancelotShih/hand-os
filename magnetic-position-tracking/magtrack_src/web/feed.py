@@ -10,9 +10,9 @@ final sample structure is:
     "turn": 0.2,                         # degrees from the reference pose
     "measured": [20.1, -3.2, 41.5],     # magnetic field, µT
     "measured_mag": 46.2,
-    "predicted": [20.0, -3.0, 41.4],    # captured reference field, µT
-    "predicted_mag": 46.0,
-    "error": [0.1, -0.2, 0.1],          # measured minus predicted, µT
+    "saved_coil_off_ambient_field_ut": [20.0, -3.0, 41.4],    # saved coil-off ambient measurement in global coordinates, µT
+    "saved_coil_off_ambient_field_magnitude_ut": 46.0,
+    "error": [0.1, -0.2, 0.1],          # measured minus saved coil-off ambient measurement, µT
     "error_ut": 0.25,
     "error_deg": 0.3,
     "peak": 0.7,

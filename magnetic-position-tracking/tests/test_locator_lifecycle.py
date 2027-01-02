@@ -45,7 +45,7 @@ class LocatorLifecycle(unittest.TestCase):
             self.directory.cleanup()
 
     def update(self, old):
-        return self.locator.update(reading(old.get("error"), reference=str(old.get("predicted"))))
+        return self.locator.update(reading(old.get("error"), reference=str(old.get("saved_coil_off_ambient_field_ut"))))
 
     def event(self):
         event = threading.Event()
@@ -76,11 +76,11 @@ class LocatorLifecycle(unittest.TestCase):
     def test_clear_cancels_a_partly_collected_measurement(self):
         self.locator.capture_point((2, -10, 1))
         with patch("magtrack_src.position.field_lookup.FieldLookup.matches", return_value=[((0, -13, 0), 0)]):
-            self.update({"error": [1, 2, 3], "predicted": [10, 20, 30]})
+            self.update({"error": [1, 2, 3], "saved_coil_off_ambient_field_ut": [10, 20, 30]})
             self.locator.clear_points()
             self.assertFalse(self.locator.status()["capturing"])
             for _ in range(LOCATE_POINT_SAMPLES + 1):
-                self.update({"error": [1, 2, 3], "predicted": [10, 20, 30]})
+                self.update({"error": [1, 2, 3], "saved_coil_off_ambient_field_ut": [10, 20, 30]})
         self.assertEqual(self.locator.points, [])
         self.assertIsNone(self.locator.coil)
         self.assertEqual(json.loads(self.path.read_text())["points"], [])
@@ -181,7 +181,7 @@ class LocatorLifecycle(unittest.TestCase):
             return [((1, -12, 2), 0)]
         with patch("magtrack_src.position.field_lookup.FieldLookup.matches", side_effect=solving):
             worker = self.run_async(lambda: result.append(self.update(
-                {"error": [1, 2, 3], "predicted": [10, 20, 30]})))
+                {"error": [1, 2, 3], "saved_coil_off_ambient_field_ut": [10, 20, 30]})))
             self.assertTrue(entered.wait(5))
             self.locator.clear_points()
             release.set()
@@ -226,9 +226,9 @@ class LocatorLifecycle(unittest.TestCase):
             return [((2, -11, 3), 0)]
         with patch("magtrack_src.position.field_lookup.FieldLookup.matches", side_effect=solving):
             worker = self.run_async(lambda: result.append(self.update(
-                {"error": [1, 2, 3], "predicted": [10, 20, 30]})))
+                {"error": [1, 2, 3], "saved_coil_off_ambient_field_ut": [10, 20, 30]})))
             self.assertTrue(entered.wait(5))
-            current = self.update({"error": [1, 2, 3], "predicted": [11, 20, 30]})
+            current = self.update({"error": [1, 2, 3], "saved_coil_off_ambient_field_ut": [11, 20, 30]})
             release.set()
             worker.join(5)
         self.assertEqual(current["position"], [2, -11, 3])
@@ -314,7 +314,7 @@ class LocatorLifecycle(unittest.TestCase):
     def test_nonfinite_sensitivity_is_not_published(self):
         with patch("magtrack_src.position.field_lookup.FieldLookup.matches", return_value=[((0, -13, 0), 0)]), \
              patch("magtrack_src.position.global_coordinate_position_estimator.mm_per_ut", return_value=math.nan):
-            result = self.update({"error": [1, 2, 3], "predicted": None})
+            result = self.update({"error": [1, 2, 3], "saved_coil_off_ambient_field_ut": None})
         self.assertIsNone(result["position"])
         self.assertIn("invalid sensitivity", result["why"])
         self.assertIsNone(self.locator._last)
@@ -323,7 +323,7 @@ class LocatorLifecycle(unittest.TestCase):
     def test_invalid_solver_results_never_replace_the_last_position(self):
         self.locator._last = (0, -13, 0)
         self.locator._reference_id = "None"
-        sample = {"error": [1, 2, 3], "predicted": None}
+        sample = {"error": [1, 2, 3], "saved_coil_off_ambient_field_ut": None}
         for position, mismatch in (((math.nan, 0, 0), 0), ((0, -13, 0), math.nan),
                                    ((math.inf, 0, 0), 0), ((1e308, 0, 0), 0)):
             with self.subTest(position=position, mismatch=mismatch), \

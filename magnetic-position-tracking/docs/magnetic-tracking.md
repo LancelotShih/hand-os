@@ -1,6 +1,6 @@
 # Magnetic tracking
 
-Estimates board orientation and calculates measured field minus captured reference field.
+Estimates board orientation and subtracts the saved coil-off ambient measurement from the measured field rotated to global coordinates.
 No hardware or web imports. Control operations can write through an injected
 calibration store.
 
@@ -22,10 +22,9 @@ Each magnetic reading uses the latest stored IMU pose at or before its
 estimated measurement time. Readings without a matching pose are skipped.
 Blocks count accepted readings.
 
-Both hardware modes require a coil-off capture. Their `reference_field` represents the ambient field, including Earth
-and other steady, uniform contributions. The older coil-at-home workflow
-captured the total field with the coil on. The JSON names `predicted` and
-`earth` still refer to the captured reference.
+Both hardware modes save the coil-off ambient measurement in
+`saved_coil_off_ambient_field_ut`. The map stores a separate measurement in
+`global_axes_coil_off_ambient_field_ut` for recovering the saved global axes.
 
 The live path corrects and rotates each magnetic reading before averaging.
 Capture averages in sensor axes at a roughly held pose, so wobble can bias

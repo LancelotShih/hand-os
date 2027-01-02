@@ -36,7 +36,7 @@ class SavedCalibration(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
 
     def coil_data(self):
-        return {"format_version": 2, "field_kind": "absolute_coil_field", "frame": dict(FRAME), "coil": Coil((0, 0, 0), (0, 23400, 0), 2.2).as_dict(),
+        return {"format_version": 3, "field_kind": "absolute_coil_field", "frame": dict(FRAME), "coil": Coil((0, 0, 0), (0, 23400, 0), 2.2).as_dict(),
                 "points": [{"position": [2, -12, 1], "coil_field_ut": [1, 2, 3], "spread_ut": 0.2}],
                 "checks": [[0.1, None]]}
 
@@ -163,6 +163,17 @@ class SavedCalibration(unittest.TestCase):
         locator._save()
         self.assertEqual(json.loads(self.path.read_text()), data)
 
+    def test_version_two_map_with_the_old_ambient_key_is_left_on_disk(self):
+        data = self.coil_data()
+        data["format_version"] = 2
+        frame = data["frame"]
+        frame["ambient_field"] = frame.pop("global_axes_coil_off_ambient_field_ut")
+        self.write(self.path, data)
+        before = self.path.read_bytes()
+        with self.assertRaisesRegex(ValueError, "Unsupported coil map format.*Expected version 3"):
+            GlobalCoordinatePositionEstimator(self.path)
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_mmc_polarity_upgrade_preserves_saved_xyz_and_relabels_coil_poles(self):
         data = self.coil_data()
         offset, gains = (1.0, 2.0, 3.0), (1.0, 1.0, 1.0)
@@ -178,7 +189,7 @@ class SavedCalibration(unittest.TestCase):
         loc.correct_saved_field_polarity({old_id: new_id})
         self.assertEqual(loc.frame["id"], FRAME["id"])
         self.assertEqual(loc.frame["gravity"], tuple(FRAME["gravity"]))
-        self.assertEqual(loc.frame["ambient_field"], tuple(-v for v in FRAME["ambient_field"]))
+        self.assertEqual(loc.frame["global_axes_coil_off_ambient_field_ut"], tuple(-v for v in FRAME["global_axes_coil_off_ambient_field_ut"]))
         self.assertEqual(loc.frame["correction_id"], new_id)
         self.assertEqual(loc.points[0].position_cm, (2, -12, 1))
         self.assertEqual(loc.points[0].coil_field_ut, (-1, -2, -3))
@@ -209,17 +220,13 @@ class SavedCalibration(unittest.TestCase):
         self.assertIn("distinct positions", loc.message)
         self.assertEqual(self.path.read_bytes(), original_file)
 
-    def test_old_reference_relative_data_is_not_reinterpreted_or_overwritten(self):
+    def test_home_based_map_is_rejected_and_left_on_disk(self):
         data = {"home": [0, -13, 1], "points": [{"position": [1, 2, 3], "error": [4, 5, 6]}]}
         self.write(self.path, data)
         before = self.path.read_bytes()
-        locator = GlobalCoordinatePositionEstimator(self.path)
-        self.assertEqual(locator.points, [])
-        self.assertTrue(locator.status()["legacy_calibration"])
-        locator._save()
+        with self.assertRaisesRegex(ValueError, "Unsupported coil map format"):
+            GlobalCoordinatePositionEstimator(self.path)
         self.assertEqual(self.path.read_bytes(), before)
-        with self.assertRaises(ValueError):
-            locator.capture_point((1, 2, 3))
 
     def test_invalid_measurements_reject_whole_coil_record(self):
         for field, values in (("position", (None, [1, 2], [1, 2, 3, 4], [True, 1, 2], [1e308, 1, 2])),
@@ -247,7 +254,7 @@ class SavedCalibration(unittest.TestCase):
         for bad in (None, [], {}, {"id": "map"}):
             self.assert_rejected_coil(dict(self.coil_data(), frame=bad))
         data = self.coil_data()
-        data["frame"] = dict(FRAME, ambient_field=[0, 0, 40])
+        data["frame"] = dict(FRAME, global_axes_coil_off_ambient_field_ut=[0, 0, 40])
         self.assert_rejected_coil(data)
 
     def test_invalid_check_distances_cannot_leak_into_status_json(self):

@@ -15,7 +15,7 @@ from magtrack_src.position.measurements import CoilCalibrationMeasurement
 from magtrack_src.tracking.global_coordinate_field_estimator import IDENTITY, GlobalCoordinateFieldEstimator
 from tests.sim.sim_board import AMBIENT_FIELD, GYRO_BIAS, OFFSET, SimBoard, axis_quat
 
-FRAME = {"id": "map", "gravity": [0, 0, 1], "ambient_field": [17, -4, -43], "correction_id": "corrections"}
+FRAME = {"id": "map", "gravity": [0, 0, 1], "global_axes_coil_off_ambient_field_ut": [17, -4, -43], "correction_id": "corrections"}
 MODEL = Coil((0, 0, 0), (0, 23400, 0), 2.2)
 
 
@@ -43,7 +43,7 @@ class StartingOrientation(unittest.TestCase):
         change = quat_mul(quat_conj(before), after)
         self.assertAlmostEqual(quat_angle_deg(change), 90, delta=5)
 
-        tracker.capture_reference_field(coil_off_confirmed=True)
+        tracker.capture_ambient_field(coil_off_confirmed=True)
         board.still(0.5)
         sample_quat = board.samples[-1]["quat"]
         status_quat = tracker.status()["orientation_quat"]
@@ -197,17 +197,17 @@ class CoilOffWorkflow(unittest.TestCase):
         tracker = GlobalCoordinateFieldEstimator(OFFSET, GYRO_BIAS, require_coil_off=True)
         board = SimBoard(tracker)
         board.still(0.5)
-        self.assertIsNone(tracker.reference_field)
+        self.assertIsNone(tracker.saved_coil_off_ambient_field_ut)
         self.assertFalse(tracker.status()["ambient_ready"])
         with self.assertRaises(ValueError):
-            tracker.capture_reference_field()
+            tracker.capture_ambient_field()
         with self.assertRaises(ValueError):
             tracker.set_coil_power(True)
 
     def test_restart_at_arbitrary_pose_recovers_axes_and_absolute_coil_field(self):
         first = GlobalCoordinateFieldEstimator(OFFSET, GYRO_BIAS, require_coil_off=True)
         board = SimBoard(first)
-        first.capture_reference_field(coil_off_confirmed=True)
+        first.capture_ambient_field(coil_off_confirmed=True)
         board.still(0.6)
         frame = first.map_frame()
         self.assertIsNotNone(frame)
@@ -216,7 +216,7 @@ class CoilOffWorkflow(unittest.TestCase):
         restarted = GlobalCoordinateFieldEstimator(OFFSET, GYRO_BIAS, require_coil_off=True, map_frame=frame)
         moved = SimBoard(restarted, q=axis_quat((1, 2, -1), 105), locator=loc)
         moved.pos = (5, -10, 3)  # Unknown startup location is never submitted.
-        restarted.capture_reference_field(coil_off_confirmed=True)
+        restarted.capture_ambient_field(coil_off_confirmed=True)
         moved.still(0.6)
         moved.coil = MODEL
         restarted.set_coil_power(True)
@@ -238,18 +238,18 @@ class CoilOffWorkflow(unittest.TestCase):
     def test_changed_corrections_require_an_explicit_new_map(self):
         tracker = GlobalCoordinateFieldEstimator(OFFSET, GYRO_BIAS, require_coil_off=True)
         board = SimBoard(tracker)
-        tracker.capture_reference_field(coil_off_confirmed=True)
+        tracker.capture_ambient_field(coil_off_confirmed=True)
         board.still(0.5)
         tracker.set_calibration(False)
-        tracker.capture_reference_field(coil_off_confirmed=True)
+        tracker.capture_ambient_field(coil_off_confirmed=True)
         board.still(0.5)
         self.assertFalse(tracker.status()["ambient_ready"])
         self.assertIn("corrections changed", tracker.message)
         self.assertTrue(tracker.status()["map_needs_rebuild"])
-        self.assertIsNotNone(board.samples[-1]["predicted"])
+        self.assertIsNotNone(board.samples[-1]["saved_coil_off_ambient_field_ut"])
         self.assertIsNone(board.samples[-1]["coil_field"])
         tracker.new_map()
-        tracker.capture_reference_field(coil_off_confirmed=True)
+        tracker.capture_ambient_field(coil_off_confirmed=True)
         board.still(0.5)
         self.assertTrue(tracker.status()["ambient_ready"])
 
@@ -266,11 +266,11 @@ class CoilOffWorkflow(unittest.TestCase):
                 fit.return_value = {**fitted, "center": center}
                 tracker.tumble_start()
                 tracker.tumble_finish()
-                self.assertIsNone(tracker.reference_field)
-                tracker.capture_reference_field(coil_off_confirmed=True)
+                self.assertIsNone(tracker.saved_coil_off_ambient_field_ut)
+                tracker.capture_ambient_field(coil_off_confirmed=True)
                 board.still(0.5)
                 sample = board.samples[-1]
-                self.assertIsNotNone(sample["predicted"])
+                self.assertIsNotNone(sample["saved_coil_off_ambient_field_ut"])
                 self.assertLess(sample["error_ut"], 1.0)
                 if center == OFFSET:
                     original_frame = locator.frame
@@ -288,22 +288,22 @@ class CoilOffWorkflow(unittest.TestCase):
         tracker = GlobalCoordinateFieldEstimator(OFFSET, GYRO_BIAS, require_coil_off=True)
         locator = GlobalCoordinatePositionEstimator(preview=True)
         board = SimBoard(tracker, locator=locator)
-        tracker.capture_reference_field(coil_off_confirmed=True)
+        tracker.capture_ambient_field(coil_off_confirmed=True)
         board.still(0.5)
         previous_frame = locator.frame
         self.assertIsNotNone(previous_frame)
 
-        tracker.capture_reference_field(coil_off_confirmed=True)
+        tracker.capture_ambient_field(coil_off_confirmed=True)
         board.still(0.5)
         self.assertEqual(locator.frame, previous_frame)
 
         tracker.set_calibration(False)
-        tracker.capture_reference_field(coil_off_confirmed=True)
+        tracker.capture_ambient_field(coil_off_confirmed=True)
         board.still(0.5)
         self.assertEqual(locator.frame, previous_frame)
         self.assertTrue(tracker.status()["map_needs_rebuild"])
 
-        tracker.capture_reference_field(coil_off_confirmed=True, set_new_axes=True)
+        tracker.capture_ambient_field(coil_off_confirmed=True, set_new_axes=True)
         board.still(0.5)
         self.assertNotEqual(locator.frame["id"], previous_frame["id"])
         self.assertEqual(locator.frame, tracker.map_frame())

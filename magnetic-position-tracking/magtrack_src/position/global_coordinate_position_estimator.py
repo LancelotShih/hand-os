@@ -1,7 +1,7 @@
 """Absolute coil-field lookup, calibration collection, ambiguity policy and storage.
 
 No sensor starting position is assumed. Map directions are saved separately
-from position. Older reference-relative files are never reinterpreted.
+from position. Only absolute coil-field maps are supported.
 """
 
 import threading
@@ -23,6 +23,9 @@ from magtrack_src.position.measurements import CoilCalibrationMeasurement
 from magtrack_src.validation import finite_number, vector3
 
 
+COIL_MAP_FORMAT_VERSION = 3
+
+
 class GlobalCoordinatePositionEstimator:
     """Match the estimated coil field to candidate positions in saved map coordinates."""
 
@@ -40,7 +43,6 @@ class GlobalCoordinatePositionEstimator:
         self.coil, self._lookup = None, None
         self.message = None
         self.fitting = False
-        self._legacy = False
         self._capture = None
         self._last = None
         self._choices = []
@@ -58,7 +60,7 @@ class GlobalCoordinatePositionEstimator:
             return
         new_id = correction_ids[self.frame["correction_id"]]
         self.frame = {**self.frame, "correction_id": new_id,
-                      "ambient_field": scale_vector(self.frame["ambient_field"], -1)}
+                      "global_axes_coil_off_ambient_field_ut": scale_vector(self.frame["global_axes_coil_off_ambient_field_ut"], -1)}
         self.points = [point._replace(coil_field_ut=scale_vector(point.coil_field_ut, -1))
                        for point in self.points]
         if self.coil is not None:
@@ -84,9 +86,7 @@ class GlobalCoordinatePositionEstimator:
             self.frame = frame
             self._revision += 1
             self._last, self._choices = None, []
-            save = not self._legacy
-        if save:
-            self._save_later()
+        self._save_later()
 
     def update(self, sample):
         invalid = lambda text: {"position": None, "why": text, "history_based": False,
@@ -230,8 +230,6 @@ class GlobalCoordinatePositionEstimator:
     def capture_point(self, position):
         p = vector3(position, "measurement position")
         with self._lock:
-            if self._legacy:
-                raise ValueError("The saved measurements use an older reference-relative format. Delete them before recording new measurements.")
             if self.frame is None:
                 raise ValueError("Measure the coil-off ambient field before recording coil measurements.")
             if self._capture is not None:
@@ -280,7 +278,7 @@ class GlobalCoordinatePositionEstimator:
         self._capture, self._last, self.coil, self._lookup = None, None, None, None
         self.points, self.checks, self._choices = [], [], []
         self._points_revision = uuid4().hex
-        self.fitting, self._legacy = False, False
+        self.fitting = False
         self.message = None
         self._reference_id = None
         self._seen_references.clear()
@@ -333,10 +331,8 @@ class GlobalCoordinatePositionEstimator:
 
     def _write(self):
         with self._lock:
-            if self._legacy:
-                return True
             revision = self._revision
-            data = {"format_version": 2, "field_kind": "absolute_coil_field", "frame": self.frame,
+            data = {"format_version": COIL_MAP_FORMAT_VERSION, "field_kind": "absolute_coil_field", "frame": self.frame,
                     "points": [{"position": p.position_cm, "coil_field_ut": p.coil_field_ut,
                                 "spread_ut": p.max_field_deviation_ut} for p in self.points],
                     "coil": self.coil.as_dict() if self.coil else None, "checks": self.checks}
@@ -359,9 +355,15 @@ class GlobalCoordinatePositionEstimator:
             return
         try:
             data = read_json_object(self._path)
-            if data.get("format_version") != 2 or data.get("field_kind") != "absolute_coil_field":
-                self._legacy = True
-                raise ValueError("Older reference-relative measurements cannot be used as absolute coil fields. Record new coil calibration; the original file was kept.")
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError) as error:
+            self.message = f"Saved coil calibration was not loaded ({self._path.name}): {error}"
+            return
+        if data and (data.get("format_version") != COIL_MAP_FORMAT_VERSION or data.get("field_kind") != "absolute_coil_field"):
+            raise ValueError(f"Unsupported coil map format in {self._path}. "
+                             f"Expected version {COIL_MAP_FORMAT_VERSION}. Move the file aside before recording a new coil map.")
+        try:
             frame = validate_frame(data["frame"]) if data.get("frame") is not None else None
             if not isinstance(data["points"], list):
                 raise ValueError("coil measurements must be a list")
@@ -396,9 +398,7 @@ class GlobalCoordinatePositionEstimator:
                 self.message = f"Saved fit needs {LOCATE_MIN_POINTS} distinct positions. Kept all recorded measurements."
             lookup = FieldLookup(coil, LOCATE_RANGE_CM) if coil else None
             self.frame, self.points, self.coil, self.checks, self._lookup = frame, points, coil, parsed, lookup
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError, KeyError, TypeError, OverflowError) as error:
+        except (ValueError, KeyError, TypeError, OverflowError) as error:
             self.message = f"Saved coil calibration was not loaded ({self._path.name}): {error}"
 
     def status(self):
@@ -414,7 +414,6 @@ class GlobalCoordinatePositionEstimator:
                     "frame_id": self.frame["id"] if self.frame else None,
                     "axes_set_at": self.frame.get("axes_set_at") if self.frame else None,
                     "reference_id": self._reference_id,
-                    "legacy_calibration": self._legacy,
                     "points": [{"position": list(p.position_cm), "spread_ut": p.max_field_deviation_ut,
                                 "off_mm": c[0], "left_out_mm": c[1]} for p, c in zip(self.points, checks)],
                     "points_revision": self._points_revision,

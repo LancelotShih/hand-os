@@ -42,8 +42,12 @@ selection. Fits run outside the state lock and only publish if their input
 revision is still current. The live lookup runs on the acquisition thread.
 Saves replace files atomically and retry if their snapshot becomes obsolete.
 Point coordinates stay fixed when loading a compatible older MMC map with
-reversed magnetic polarity. Older reference-relative coil files retain
-their data and require a fresh map before position tracking.
+reversed magnetic polarity. The current map format is version 3. To move a
+version-2 absolute-field map to version 3, back it up, rename
+`frame.ambient_field` to `frame.global_axes_coil_off_ambient_field_ut` if the
+old key is present, and set `format_version` to `3`. A map with no frame
+needs only the version change. Move a home-based map aside and record a new
+map before starting the app.
 
 Settings are in `config.py` under `LOCATE_*`. Tests are in
 `tests/test_locate.py`, `tests/test_locator_lifecycle.py`, and

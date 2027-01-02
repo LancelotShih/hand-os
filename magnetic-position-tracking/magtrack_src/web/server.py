@@ -182,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Confirm that setting new axes replaces the saved map.")
             elif not status["frame_id"] or status["map_needs_rebuild"]:
                 raise ValueError("Set new global axes before measuring ambient.")
-            s.field_estimator.capture_reference_field(coil_off_confirmed=True, set_new_axes=set_new_axes)
+            s.field_estimator.capture_ambient_field(coil_off_confirmed=True, set_new_axes=set_new_axes)
             s.position_estimator.forget_position()
 
     def _coil_power(self, on):

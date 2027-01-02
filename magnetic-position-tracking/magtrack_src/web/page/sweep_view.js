@@ -104,7 +104,7 @@ function drawSweep(canvas, s, q, ballTrail) {
   const axes = [
     [[1, 0, 0], "X", "--meas"],
     [[0, 1, 0], "Y", "--field"],
-    [[0, 0, 1], "Z", "--pred"],
+    [[0, 0, 1], "Z", "--saved-ambient"],
   ];
   g.font = "bold 13px system-ui";
   g.textAlign = "center";

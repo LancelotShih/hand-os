@@ -138,14 +138,19 @@ def main(argv=None):
         store = CalibrationFile(calibration / "corrections.json", calibration / "tumble.json",
                                 calibration / "mounting.json")
         axes = store.load_axes()
-        position_estimator = GlobalCoordinatePositionEstimator(calibration / "coil.json", preview=True)
+        coil_map_path = calibration / "coil.json"
         open_sensor = partial(SensorPCB, args.bus, args.address, switch=switch,
                            channel=channel, mmc_address=args.mmc_address)
     else:
         store = CalibrationFile(config.CALIBRATION_FILE, config.TUMBLE_LOG_FILE)
         axes = None
-        position_estimator = GlobalCoordinatePositionEstimator(config.COIL_FILE)
+        coil_map_path = config.COIL_FILE
         open_sensor = partial(IMU, args.bus, args.address)
+
+    try:
+        position_estimator = GlobalCoordinatePositionEstimator(coil_map_path, preview=args.pcb)
+    except ValueError as error:
+        p.exit(1, f"{error}\n")
 
     offset, bias, gains = store.load()
     if axes is not None:

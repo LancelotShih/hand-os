@@ -54,7 +54,7 @@ class ModuleBoundaries(unittest.TestCase):
                  "spread_ut": 0.123456789}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "coil.json"
-            path.write_text(json.dumps({"format_version": 2, "field_kind": "absolute_coil_field", "frame": FRAME, "coil": None,
+            path.write_text(json.dumps({"format_version": 3, "field_kind": "absolute_coil_field", "frame": FRAME, "coil": None,
                                         "points": [point]}), encoding="utf-8")
             locator = GlobalCoordinatePositionEstimator(path)
             measurement = locator.points[0]

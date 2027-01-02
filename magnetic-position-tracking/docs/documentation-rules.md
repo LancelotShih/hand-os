@@ -11,6 +11,9 @@
 - Name both ends of each transform. The **magnetometer-to-IMU transform**
   expresses a magnetic vector in IMU coordinates. The measurement-time IMU
   pose then rotates that vector into global coordinates.
+- Use **Coil-Off Ambient Field** for the physical background and **Saved
+  Coil-Off Ambient Measurement** for the vector the app subtracts. In the
+  Browser, label the live vector **Measured Field Rotated to Global Coordinates**.
 - Use **vector** for the magnetic quantity and **Browser** for the interface.
   Capitalize diagram titles. Put a brief coordinate legend before the first
   diagram that uses frame names.

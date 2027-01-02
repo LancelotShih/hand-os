@@ -119,7 +119,7 @@ class Logging(unittest.TestCase):
 
     def test_sample_row_saves_position_ambiguity_with_the_pose(self):
         sample = {"quat": [1, 0, 0, 0], "euler": [0, 0, 0], "turn": 0,
-                  "measured": [1, 2, 3], "predicted": [1, 2, 3], "error": [0, 0, 0],
+                  "measured": [1, 2, 3], "saved_coil_off_ambient_field_ut": [1, 2, 3], "error": [0, 0, 0],
                   "error_ut": 0, "locate": {"position": [1, 2, 3],
                                             "history_based": True, "ambiguous": True}}
         row = dict(zip(SAMPLE_COLUMNS, sample_row(0.25, sample)))
@@ -263,9 +263,9 @@ class Plot(unittest.TestCase):
                   if e.get("class") == "title"] or [e.text for e in root.iter("text")
                                                     if e.get("class") == "title"]
         self.assertEqual([t.strip() for t in titles],
-                         ["field difference from the reference", "field difference along x",
+                         ["field difference from saved coil-off ambient measurement", "field difference along x",
                           "field difference along y", "field difference along z",
-                          "Board rotation since reference measurement"])
+                          "Board rotation since ambient capture"])
         self.assertEqual(len(re.findall('class="trace"', svg)), 5)
         self.assertNotIn("{{", text)
 

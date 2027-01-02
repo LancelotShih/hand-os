@@ -32,7 +32,7 @@ class Cancelling(unittest.TestCase):
         board = SimBoard(diagnostic_tracker(offset=OFFSET, bias=GYRO_BIAS), q=axis_quat((1, -1, 0), 50))
         board.still(.5)
         expected = quat_rotate(quat_conj(board.q), AMBIENT_FIELD)
-        self.assertLess(norm(sub(board.tracker.reference_field, expected)), 1)
+        self.assertLess(norm(sub(board.tracker.saved_coil_off_ambient_field_ut, expected)), 1)
         self.assertLess(self.worst_error(board), 2)
 
     def test_without_the_offset_it_fails(self):
@@ -46,14 +46,14 @@ class Cancelling(unittest.TestCase):
             tracker = diagnostic_tracker(offset=OFFSET, bias=GYRO_BIAS)
             board = SimBoard(tracker)
             board.still(.5)
-            self.assertLess(norm(sub(tracker.reference_field, ambient_field)), 1.0)
+            self.assertLess(norm(sub(tracker.saved_coil_off_ambient_field_ut, ambient_field)), 1.0)
             self.assertLess(self.worst_error(board), 2.0)
-            reference_field = [round(v, 2) for v in tracker.reference_field]
+            saved_coil_off_ambient_field_ut = [round(v, 2) for v in tracker.saved_coil_off_ambient_field_ut]
             # Existing clients/logs retain these historical output names.
-            self.assertEqual(tracker.status()["earth"], reference_field)
-            self.assertEqual(board.samples[-1]["predicted"], reference_field)
-            tracker.capture_reference_field()
-            self.assertEqual(tracker.status()["capturing"], "earth")
+            self.assertEqual(tracker.status()["saved_coil_off_ambient_field_ut"], saved_coil_off_ambient_field_ut)
+            self.assertEqual(board.samples[-1]["saved_coil_off_ambient_field_ut"], saved_coil_off_ambient_field_ut)
+            tracker.capture_ambient_field()
+            self.assertEqual(tracker.status()["capturing"], "coil_off_ambient")
 
     def test_switching_calibration_off_shows_the_offset_and_back_again(self):
         tracker = diagnostic_tracker(offset=OFFSET, bias=GYRO_BIAS)
@@ -61,8 +61,8 @@ class Cancelling(unittest.TestCase):
         board.still(.5)
         self.assertLess(self.worst_error(board), 2)
         tracker.set_calibration(False)
-        self.assertIsNone(tracker.reference_field)
-        self.assertEqual(tracker.status()["capturing"], "earth")
+        self.assertIsNone(tracker.saved_coil_off_ambient_field_ut)
+        self.assertEqual(tracker.status()["capturing"], "coil_off_ambient")
         board.still(.5)
         self.assertFalse(tracker.status()["calibration_on"])
         self.assertEqual(tracker.offset, OFFSET)                # kept, just not applied
@@ -75,7 +75,7 @@ class Cancelling(unittest.TestCase):
     def test_no_tumble_is_needed_to_capture_reference_with_calibration_off(self):
         tracker = diagnostic_tracker(bias=GYRO_BIAS, use_calibration=False)
         SimBoard(tracker).still(.5)
-        self.assertIsNotNone(tracker.reference_field)
+        self.assertIsNotNone(tracker.saved_coil_off_ambient_field_ut)
 
 
 class Capturing(unittest.TestCase):
@@ -90,7 +90,7 @@ class Capturing(unittest.TestCase):
         board = SimBoard(tracker, gyro_bias=(0, 0, 0))
         board.still(.05)
         board.turn((1, 0, 0), 80, rate=120)
-        self.assertEqual(tracker.status()["capturing"], "earth")
+        self.assertEqual(tracker.status()["capturing"], "coil_off_ambient")
         board.still(.4)
         self.assertIsNone(tracker.status()["capturing"])
 
@@ -116,7 +116,7 @@ class SensorLoss(unittest.TestCase):
         self.tracker = diagnostic_tracker(offset=OFFSET, bias=GYRO_BIAS)
         self.board = SimBoard(self.tracker)
         self.board.still(1.0)                         # captured here: this is home
-        self.reference_field = self.tracker.reference_field
+        self.saved_coil_off_ambient_field_ut = self.tracker.saved_coil_off_ambient_field_ut
 
     def gap(self, q):
         """Disconnected for 3 s, during which the board ends up at ``q``."""
@@ -133,7 +133,7 @@ class SensorLoss(unittest.TestCase):
         tracker = diagnostic_tracker(offset=OFFSET, bias=GYRO_BIAS, block_samples=1)
         board = SimBoard(tracker)
         board.still(1.0)
-        self.assertIsNotNone(tracker.reference_field)
+        self.assertIsNotNone(tracker.saved_coil_off_ambient_field_ut)
         tracker.sensor_lost()
 
         accel, gyro, mag = (0, 0, 1), GYRO_BIAS, OFFSET
@@ -145,7 +145,7 @@ class SensorLoss(unittest.TestCase):
         self.gap(self.board.q)
         status = self.tracker.status()
         self.assertIsNone(status["capturing"])
-        self.assertEqual(self.tracker.reference_field, self.reference_field)
+        self.assertEqual(self.tracker.saved_coil_off_ambient_field_ut, self.saved_coil_off_ambient_field_ut)
         self.assertTrue(status["have_offset"])
         self.assertIn("reconnected", self.tracker.message)
         self.assertLess(self.first_error_after(), PASS_UT)
@@ -161,15 +161,15 @@ class SensorLoss(unittest.TestCase):
         self.gap(axis_quat((0, 0, 1), 40))             # turned flat on the table: can't be seen
         self.assertGreater(self.first_error_after(), PASS_UT)
         self.board.q = axis_quat((0, 0, 1), 0)          # back on home, squared up, and captured
-        self.tracker.capture_reference_field()
+        self.tracker.capture_ambient_field()
         self.board.still(1.0)
         self.assertLess(self.board.samples[-1]["error_ut"], PASS_UT)
 
     def test_a_capture_cut_off_by_the_gap_starts_over(self):
-        self.tracker.capture_reference_field()
+        self.tracker.capture_ambient_field()
         self.board.still(0.1)
         self.gap(self.board.q)
-        self.assertEqual(self.tracker.status()["capturing"], "earth")
+        self.assertEqual(self.tracker.status()["capturing"], "coil_off_ambient")
         self.board.still(1.0)
         self.assertIsNone(self.tracker.status()["capturing"])
 

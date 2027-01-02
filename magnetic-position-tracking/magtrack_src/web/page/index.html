@@ -25,7 +25,7 @@
         <div class="step-actions">
           <button id="capture" hidden disabled>Measure ambient using saved axes</button>
           <button id="setaxes" class="primary" disabled>Set new global axes</button>
-          <button class="info" data-info="measureReferenceField"></button>
+          <button class="info" data-info="measureAmbientField"></button>
         </div>
       </li>
       <li id="trackingstep">
@@ -153,15 +153,15 @@
   </div>
   <div class="card shared">
     <div class="legend">
-      <span><i style="background:var(--pred)"></i>captured ambient field</span>
-      <span><i style="background:var(--meas)"></i>measured field</span>
+      <span><i style="background:var(--saved-ambient)"></i>Saved Coil-Off Ambient Measurement</span>
+      <span><i style="background:var(--meas)"></i>Measured Field Rotated to Global Coordinates</span>
       <span><i style="background:var(--ink)"></i>difference between fields</span>
       <span>Drag to rotate, scroll to zoom <button class="info" data-info="magneticFieldView"></button></span>
       <button id="tips">Zoom to field arrow tips</button>
       <button id="resetview">Reset view</button>
     </div>
     <dl>
-      <dt>Turn since reference <button class="info" data-info="boardRotationSinceReference"></button></dt><dd id="turn">&ndash;</dd>
+      <dt>Turn since ambient capture <button class="info" data-info="boardRotationSinceAmbientCapture"></button></dt><dd id="turn">&ndash;</dd>
       <dt>Yaw / pitch / roll <button class="info" data-info="boardOrientation"></button></dt><dd id="ypr">&ndash;</dd>
       <dt>Gyro bias XYZ (&deg;/s) <button class="info" data-info="gyroscopeZeroRate"></button></dt><dd id="bias">&ndash;</dd>
       <dt>Tracking gaps <button class="info" data-info="pausesBetweenReadings"></button></dt><dd id="gaps">&ndash;</dd>
@@ -198,16 +198,16 @@
     </details>
     <div class="card viewcard">
       <canvas class="view"></canvas>
-      <div class="readoutlabel">Difference between measured and reference fields <button class="info" data-info="differenceBetweenFields"></button></div>
+      <div class="readoutlabel">Difference from saved coil-off ambient measurement <button class="info" data-info="differenceBetweenFields"></button></div>
       <div class="big">&ndash;</div>
       <div class="verdict">Waiting for a field measurement</div>
       <dl>
-        <dt>Angle between measured and reference fields <button class="info" data-info="angleBetweenFields"></button></dt><dd class="deg">&ndash;</dd>
-        <dt>Largest angle between fields since reference measurement <button class="info" data-info="largestAngleBetweenFields"></button></dt><dd class="peakdeg">&ndash;</dd>
-        <dt>Largest field difference since reference measurement <button class="info" data-info="largestFieldDifference"></button></dt><dd class="peak">&ndash;</dd>
+        <dt>Angle to saved coil-off ambient measurement <button class="info" data-info="angleBetweenFields"></button></dt><dd class="deg">&ndash;</dd>
+        <dt>Largest angle between fields since ambient capture <button class="info" data-info="largestAngleBetweenFields"></button></dt><dd class="peakdeg">&ndash;</dd>
+        <dt>Largest field difference since ambient capture <button class="info" data-info="largestFieldDifference"></button></dt><dd class="peak">&ndash;</dd>
         <dt>Measured field strength <button class="info" data-info="measuredFieldStrength"></button></dt><dd class="mm">&ndash;</dd>
-        <dt>Captured ambient field strength <button class="info" data-info="referenceFieldStrength"></button></dt><dd class="pm">&ndash;</dd>
-        <dt>Time since reference measurement <button class="info" data-info="timeSinceReferenceMeasurement"></button></dt><dd class="age">&ndash;</dd>
+        <dt>Saved coil-off ambient strength <button class="info" data-info="savedAmbientStrength"></button></dt><dd class="ambientstrength">&ndash;</dd>
+        <dt>Time since ambient capture <button class="info" data-info="timeSinceAmbientCapture"></button></dt><dd class="age">&ndash;</dd>
         <dt>Fitted sensor midpoints, x / y / z (&micro;T) <button class="info" data-info="sensorMidpoints"></button></dt><dd class="off">&ndash;</dd>
         <dt>Estimated sensor mounting tilt <button class="info" data-info="estimatedSensorMountingTilt"></button></dt><dd class="tilt">&ndash;</dd>
         <dt>Readings per second <button class="info" data-info="readingsPerSecond"></button></dt><dd class="ratenum">&ndash;</dd>
@@ -220,7 +220,7 @@
         <canvas class="trace-y"></canvas>
         <canvas class="trace-z"></canvas>
       </div>
-      <div class="legend"><span>Difference from the reference field during the last 20 seconds, in &micro;T. Colors show whether the difference is within the configured comparison threshold. With the coil on, sensor movement is expected to change the field. <button class="info" data-info="fieldDifferenceCharts"></button></span></div>
+      <div class="legend"><span>Difference from the saved coil-off ambient measurement during the last 20 seconds, in &micro;T. Colors show whether the difference is within the configured comparison threshold. With the coil on, sensor movement is expected to change the field. <button class="info" data-info="fieldDifferenceCharts"></button></span></div>
     </div>
   </section>
 </main>

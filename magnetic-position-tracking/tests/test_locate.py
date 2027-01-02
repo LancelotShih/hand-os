@@ -99,7 +99,7 @@ class OnTheBoard(unittest.TestCase):
         self.locator = GlobalCoordinatePositionEstimator(self.path)
         self.tracker = GlobalCoordinateFieldEstimator(OFFSET, GYRO_BIAS, require_coil_off=True)
         self.board = SimBoard(self.tracker, locator=self.locator)
-        self.tracker.capture_reference_field(coil_off_confirmed=True)
+        self.tracker.capture_ambient_field(coil_off_confirmed=True)
         self.board.still(1.2)
         self.board.coil = END_ON
         self.tracker.set_coil_power(True)
@@ -131,7 +131,7 @@ class OnTheBoard(unittest.TestCase):
         self.board.still(0.1)
         self.assertLess(norm(sub(self.board.samples[-1]["locate"]["position"], self.board.pos)), 0.4)
         saved = json.loads(self.path.read_text())
-        self.assertEqual(saved["format_version"], 2)
+        self.assertEqual(saved["format_version"], 3)
         self.assertNotIn("home", saved)
         self.assertIn("coil_field_ut", saved["points"][0])
         again = GlobalCoordinatePositionEstimator(self.path)

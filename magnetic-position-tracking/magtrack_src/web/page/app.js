@@ -64,15 +64,15 @@ function showSample(s) {
   put("mm", s ? s.measured_mag.toFixed(1) + " µT" : "–");
   if (!s || s.error_ut === null) {
     big.textContent = "–";
-    verdict.textContent = s ? "Waiting for sensor corrections or a reference field measurement." : "Waiting for sensor readings.";
-    ["deg", "peakdeg", "peak", "pm"].forEach(name => put(name, "–"));
+    verdict.textContent = s ? "Waiting for sensor corrections or a coil-off ambient measurement." : "Waiting for sensor readings.";
+    ["deg", "peakdeg", "peak", "ambientstrength"].forEach(name => put(name, "–"));
     return;
   }
   big.textContent = s.error_ut.toFixed(1) + " µT";
   put("deg", s.error_deg.toFixed(1) + "°");
   put("peakdeg", s.peak_deg.toFixed(1) + "°");
   put("peak", s.peak.toFixed(1) + " µT");
-  put("pm", s.predicted_mag.toFixed(1) + " µT");
+  put("ambientstrength", s.saved_coil_off_ambient_field_magnitude_ut.toFixed(1) + " µT");
   const lim = state ? state.pass_ut : 5, min = state ? state.pass_min_turn : 30;
   const ok = s.error_ut < lim, mark = ok ? " good" : " bad";
   big.className += mark;
@@ -84,7 +84,7 @@ function showSample(s) {
 
 function sensorStatus(s) {
   if (!s.connected) return "Not connected" + (s.error ? ": " + s.error : "");
-  if (s.capturing === "earth") return "Measuring the reference field. Hold the board still.";
+  if (s.capturing === "coil_off_ambient") return "Measuring the coil-off ambient field. Hold the board still.";
   if (s.message) return s.message;
   if (!s.mounted) return "Sensor mounting alignment is unknown. Click Calibrate magnetometer and rotate the board. Repeat after remounting the sensor.";
   if (!s.calibration_on) return "Magnetometer midpoint and scale corrections are disabled. Mounting alignment and hardware correction remain in use.";
@@ -160,7 +160,7 @@ function showResult(r, applied) {
 }
 
 function showSetup(s) {
-  const measuring = s.capturing === "earth";
+  const measuring = s.capturing === "coil_off_ambient";
   const saved = s.locate?.frame_id;
   const date = new Date(s.locate?.axes_set_at ?? NaN);
   $("axesdate").textContent = !saved ? "Global axes haven’t been set."

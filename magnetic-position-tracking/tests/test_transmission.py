@@ -39,7 +39,7 @@ class Packet(unittest.TestCase):
     def test_current_locator_position_maps_to_index_and_thumb_is_placeholder(self):
         sample = {
             "calibration_on": True,
-            "predicted": [1.0, 2.0, 3.0],
+            "saved_coil_off_ambient_field_ut": [1.0, 2.0, 3.0],
             "quat": [0.5, 0.5, 0.5, 0.5],
             "locate": {"position": [1.05, -0.325, 2.2]},
         }
@@ -53,10 +53,10 @@ class Packet(unittest.TestCase):
             self.assertAlmostEqual(actual, expected)
 
     def test_skips_samples_before_calibration_or_without_a_position(self):
-        sample = {"calibration_on": True, "predicted": None, "quat": [1, 0, 0, 0]}
+        sample = {"calibration_on": True, "saved_coil_off_ambient_field_ut": None, "quat": [1, 0, 0, 0]}
         self.assertIsNone(packet_for_sample(sample, 10))
 
-        sample["predicted"] = [1.0, 2.0, 3.0]
+        sample["saved_coil_off_ambient_field_ut"] = [1.0, 2.0, 3.0]
         sample["locate"] = {"position": None}
         self.assertIsNone(packet_for_sample(sample, 10))
 
@@ -140,14 +140,14 @@ class ProducerServer(unittest.TestCase):
             feed.push({
                 "timestamp_ms": now_ms,
                 "calibration_on": True,
-                "predicted": None,
+                "saved_coil_off_ambient_field_ut": None,
                 "quat": [0.5, 0.5, 0.5, 0.5],
                 "locate": {"position": None},
             })
             feed.push({
                 "timestamp_ms": now_ms + 50,
                 "calibration_on": True,
-                "predicted": [1.0, 2.0, 3.0],
+                "saved_coil_off_ambient_field_ut": [1.0, 2.0, 3.0],
                 "quat": [0.5, 0.5, 0.5, 0.5],
                 "locate": {"position": [1.05, -0.325, 2.2]},
             })
@@ -168,7 +168,7 @@ class ProducerServer(unittest.TestCase):
             feed.push({
                 "timestamp_ms": now_ms + 100,
                 "calibration_on": True,
-                "predicted": [1.0, 2.0, 3.0],
+                "saved_coil_off_ambient_field_ut": [1.0, 2.0, 3.0],
                 "quat": [0.5, 0.5, 0.5, 0.5],
                 "locate": {"position": [1.05, -0.325, 2.2]},
             })

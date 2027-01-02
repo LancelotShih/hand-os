@@ -72,7 +72,7 @@ TUMBLE_MIN_SWING_RATIO = 0.8  # ... and the smallest swing at least this share o
                               # a partial turn looks centred, but its swings don't match
 TUMBLE_MAX_FIELD_UT = 100.0   # upper plausible ambient-field strength for this calibration
 
-# position: the coil stays on; reference_field includes ambient + coil field at home.
+# Position tracking uses the measured field minus the saved coil-off ambient measurement.
 # Positions are cm from the coil's center (0), in the ICM's axes as it sat at home.
 LOCATE_RANGE_CM = 15.0    # the board works within this of the coil; the page draws this cube
 LOCATE_MIN_POINTS = 4     # calibration points needed before positions appear

@@ -103,10 +103,10 @@ def _traces(c):
     ts = c["t_s"]
     names = ("error_x_ut", "error_y_ut", "error_z_ut", "error_ut")
     top = nice_top(max((abs(v) for name in names for v in c[name] if v is not None), default=0.0))
-    traces = [("field difference from the reference", "µT", thin(ts, c["error_ut"]), 0.0, top, (PASS_UT,))]
+    traces = [("field difference from saved coil-off ambient measurement", "µT", thin(ts, c["error_ut"]), 0.0, top, (PASS_UT,))]
     traces += [(f"field difference along {axis}", "µT", thin(ts, c[f"error_{axis}_ut"]), -top, top, ())
                for axis in "xyz"]
-    traces.append(("Board rotation since reference measurement", "°", thin(ts, c["turn_deg"]), 0.0, 180.0,
+    traces.append(("Board rotation since ambient capture", "°", thin(ts, c["turn_deg"]), 0.0, 180.0,
                    (PASS_MIN_TURN_DEG,)))
     if any(v is not None for v in c.get("pos_x_cm", ())):
         far = max(abs(v) for k in ("pos_x_cm", "pos_y_cm", "pos_z_cm") for v in c[k] if v is not None)
@@ -176,8 +176,8 @@ def render(name, c):
     tiles = "".join((
         _tile("Recording duration", f'{stats["seconds"]:.1f} s'),
         _tile("Recorded view samples", f'{stats["samples"]:,}'),
-        _tile("mean field difference from the reference", fmt(stats["mean"], "µT")),
-        _tile("largest field difference from the reference", fmt(stats["worst"], "µT")),
+        _tile("mean field difference from saved coil-off ambient measurement", fmt(stats["mean"], "µT")),
+        _tile("largest field difference from saved coil-off ambient measurement", fmt(stats["worst"], "µT")),
         _tile(f"samples below {PASS_UT:g} µT, after at least {PASS_MIN_TURN_DEG:g}° board rotation",
               fmt(stats["under"], "%"))))
     data = json.dumps([{"name": f"{t[0]} ({t[1]})", "points": [[round(p[0], 3), round(p[1], 2)] for p in t[2]]}
@@ -239,10 +239,10 @@ a { color:var(--trace); }
 <body>
 <main>
   <h1>{{NAME}}</h1>
-  <p>The field-difference plots show measured magnetic field minus captured reference field.
+  <p>The field-difference plots show measured magnetic field minus saved coil-off ambient measurement.
   Their overall size combines all three components; it is not just a difference in strengths.
   With the coil on, sensor movement is expected to change this reading.
-  Board rotation is the change in board orientation since the reference measurement;
+  Board rotation is the change in board orientation since the ambient capture;
   the angle between fields compares the magnetic readings themselves.
   Dashed lines use the current comparison thresholds.</p>
   <div class="tiles">{{TILES}}</div>
@@ -259,7 +259,7 @@ a { color:var(--trace); }
     <p class="label">Drag to rotate; scroll to zoom. Coordinates and orientation are recorded estimates, not independent ground truth.</p>
   </div>
   <div class="card" id="plots">
-    <svg id="svg" viewBox="0 0 {{WIDTH}} {{HEIGHT}}" role="img" aria-label="Differences from the magnetic reference field and board rotation over time">
+    <svg id="svg" viewBox="0 0 {{WIDTH}} {{HEIGHT}}" role="img" aria-label="Differences from the saved coil-off ambient measurement and board rotation over time">
 {{SVG}}
 <line id="cross" y1="0" y2="{{HEIGHT}}"/>
     </svg>

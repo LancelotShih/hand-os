@@ -74,7 +74,8 @@ function cam(p, c = camera) {
 function drawView(canvas, sample, orientationQuat, isPCB) {
   const [g, w, h] = fit(canvas);
   const toScene = vec => vec.map(c => c * ARROW_PER_UT);
-  const focus = camera.tips && sample && sample.predicted ? cam(toScene(sample.predicted)) : [0, 0];
+  const savedAmbient = sample?.saved_coil_off_ambient_field_ut;
+  const focus = camera.tips && savedAmbient ? cam(toScene(savedAmbient)) : [0, 0];
   const u = Math.min(w, h) / 5.2 * camera.zoom * (focus[0] || focus[1] ? TIPS_ZOOM : 1);
   const cx = w/2, cy = h/2;
   const px = p => { const c = cam(p); return [cx + (c[0]-focus[0])*u, cy - (c[1]-focus[1])*u, c[2]]; };
@@ -121,9 +122,9 @@ function drawView(canvas, sample, orientationQuat, isPCB) {
     g.lineTo(b[0]-10*Math.cos(t+.4), b[1]-10*Math.sin(t+.4));
     g.closePath(); g.fill();
   };
-  if (sample) { arrow(sample.predicted, css("--pred")); arrow(sample.measured, css("--meas")); }
-  if (sample && sample.predicted) {     // the difference itself, tip to tip
-    line(px(toScene(sample.predicted)), px(toScene(sample.measured)), css("--ink"), 2);
+  if (sample) { arrow(savedAmbient, css("--saved-ambient")); arrow(sample.measured, css("--meas")); }
+  if (savedAmbient) {     // the difference itself, tip to tip
+    line(px(toScene(savedAmbient)), px(toScene(sample.measured)), css("--ink"), 2);
   }
 
   const bar = SCALE_BARS.find(ut => ut * ARROW_PER_UT * u <= 110) || 1;

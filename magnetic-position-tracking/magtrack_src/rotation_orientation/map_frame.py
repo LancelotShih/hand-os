@@ -48,9 +48,10 @@ def validate_frame(value):
     if not isinstance(value.get("correction_id"), str):
         raise ValueError("saved map directions need a sensor-correction identifier")
     gravity = vector3(value["gravity"], "saved gravity")
-    ambient = vector3(value["ambient_field"], "saved ambient field")
+    axes_ambient = value.get("global_axes_coil_off_ambient_field_ut")
+    ambient = vector3(axes_ambient, "coil-off ambient field captured when setting global axes")
     align_vectors(gravity, ambient, gravity, ambient)
-    frame = {"id": value["id"], "gravity": gravity, "ambient_field": ambient,
+    frame = {"id": value["id"], "gravity": gravity, "global_axes_coil_off_ambient_field_ut": ambient,
              "correction_id": value["correction_id"]}
     axes_set_at = value.get("axes_set_at")
     if isinstance(axes_set_at, str):

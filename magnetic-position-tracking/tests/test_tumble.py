@@ -278,13 +278,13 @@ class WholeFlow(unittest.TestCase):
             self.assertEqual(status["gains"], [1.0, 1.0, 1.0])
             self.assertEqual(status["bias"], [0.0, 0.0, 0.0])
             self.assertIsNone(status["tumble_result"])
-            self.assertIsNone(tracker.reference_field)
+            self.assertIsNone(tracker.saved_coil_off_ambient_field_ut)
             self.assertEqual(store.load(), (None, (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)))
             self.assertFalse(store.tumble_log_path.exists())
             self.assertTrue(recording.exists())
             board.still(.5)                                 # a later capture still works
             self.assertIsNone(status["capturing"] and tracker.status()["capturing"])
-            self.assertIsNone(tracker.reference_field)                # nothing to cancel against yet
+            self.assertIsNone(tracker.saved_coil_off_ambient_field_ut)                # nothing to cancel against yet
 
     def test_reset_stops_a_running_tumble(self):
         tracker = diagnostic_tracker()

@@ -1,5 +1,7 @@
 # Codebase block diagrams
 
+[Download the five-page diagram PDF](assets/magnetic-position-tracking-diagrams.pdf).
+
 Both hardware modes run the same application on the Pi. The diagrams start
 with the live path, then show the internals, browser controls, and files.
 Arrows show runtime data or control flow.
@@ -42,7 +44,7 @@ flowchart LR
     Pose --> Rotate["Rotate into saved map axes<br/>using pose at magnetic sample time"]
     Correct --> Rotate
     Rotate --> Block["Average completed field block<br/>PCB: 3 reads · ICM-20948: 5"]
-    Ref["Coil-off ambient reference<br/>expressed in the saved map axes"] --> Diff["Measured field − ambient field"]
+    Ref["Saved coil-off ambient measurement<br/>expressed in global coordinates"] --> Diff["Rotated measurement − saved coil-off ambient measurement"]
     Block --> Diff
     Diff -->|"Coil off"| Check["Field difference for bench diagnostics"]
     Diff -->|"Ambient ready and coil on"| Scan["FieldLookup<br/>Find and refine model matches"]

@@ -108,7 +108,7 @@ class Server(unittest.TestCase):
 
     def test_state(self):
         state = json.loads(self.get("/state"))
-        self.assertEqual(state["capturing"], "earth")
+        self.assertEqual(state["capturing"], "coil_off_ambient")
         self.assertEqual(state["sensor_name"], "ICM-20948")
         self.assertNotIn("mmc", state)
         self.assertIn("orientation_quat", state)

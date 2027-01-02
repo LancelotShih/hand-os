@@ -125,52 +125,30 @@ gravity. After about a quarter second of stable acceleration and low rotation,
 it corrects larger tilt errors faster. This correction uses the gyro and
 accelerometer and does not supply a heading reference.
 
-## Fixed ambient field and captured reference
+## Coil-off ambient field and saved measurement
 
-**The ambient field is the background field throughout the working area.** It
-includes Earth's field plus any other contribution that is uniform across that
-area and steady during the run. The assumptions apply to every position covered:
+- **Coil-off ambient field** is the background field present with the coil off.
+  It includes Earth and any other steady, uniform contributions in the work area.
+- **Saved coil-off ambient measurement** is the corrected vector captured with
+  the coil off and stored in global coordinates for subtraction.
 
-- Its magnitude is the same at every position.
-- Its direction is the same at every position, when expressed in fixed room axes.
-- Both stay constant over time until the reference is measured again.
-
-We call this vector `ambient_field`. Turning the board changes its x/y/z sensor
-readings because the sensor axes turn; it does not change the physical ambient
-field. The orientation estimate accounts for that change of axes.
-
-A source being stationary does not make its field uniform. Nearby steel or a
-magnet can produce a different field at each sensor position and break this
-assumption. A magnetic offset attached to the board also turns with it; that is
-handled by magnetometer calibration, not by the fixed ambient-field model.
-
-The coil is treated separately because its field changes with position:
-
-```text
-total_field(position) = ambient_field + coil_field(position)
-```
-
-**The reference field is the corrected ambient field captured with the coil
-off.** Measure it anywhere in the assumed uniform working area. The first
-capture establishes the map directions. Later captures use gravity and
-ambient field to align back to those directions, even from a different pose.
-The tracker holds this reference constant while the coil is on.
+Nearby steel or magnets can make the background vary with position. The saved
+measurement stays fixed until the next capture.
 
 ## Field calculation
 
 For each magnetometer reading `m`, apply the corrections and rotate it into
 map axes at its measurement time. Average the rotated vectors before subtracting
-the reference. PCB mode uses three readings per field output.
+the saved coil-off ambient measurement. PCB mode uses three readings per field output.
 
 ```text
 corrected = axes * (gains elementwise-multiplied by m - offset)
 rotated   = R_at_measurement * corrected
 measured  = mean(rotated vectors in the current block)
-error     = measured - reference_field
+error     = measured - saved_coil_off_ambient_field_ut
 ```
 
-`error` is the code's historical name for the **difference between measured and
-reference fields**. That difference is expected to change as the sensor moves
+`error` is the code's historical name for the **difference from the saved coil-off ambient measurement**. That difference is expected to change as the sensor moves
 near the powered coil. A large value alone does not establish a measurement
 mistake. The interface therefore calls it a field difference.
 
@@ -201,8 +179,9 @@ all contribute to position error.
 
 | Name | Meaning |
 |---|---|
-| `ambient_field` | Conceptual fixed background: Earth plus other uniform, steady contributions; `AMBIENT_FIELD` in the simulator |
-| `reference_field` | Coil-off ambient reference stored by `GlobalCoordinateFieldEstimator` after `ReferenceCapture` |
+| Coil-off ambient field | Physical background; `AMBIENT_FIELD` in the simulator |
+| `saved_coil_off_ambient_field_ut` | Current saved coil-off ambient measurement in status and live samples, expressed in global coordinates |
+| `global_axes_coil_off_ambient_field_ut` | Measurement saved with the map when its axes were set. Used with gravity to recover those axes on recapture. |
 | `mean_ambient_field` | Mounting fit's average rotated field, estimated from coil-off tumble readings |
 | `coil_field` / `Coil.field(position)` | Position-dependent coil contribution |
 | `error` | Measured field minus captured reference; includes measurement/model errors as well as the coil-field difference |
@@ -211,9 +190,9 @@ The readouts and saved plots use the following meanings.
 
 | Displayed quantity | What it means | Code/output name |
 |---|---|---|
-| Difference between measured and reference fields | Length of the three-component difference; includes both strength and direction changes | `error_ut`; its components are `error` |
-| Angle between measured and reference fields | Angle between the two magnetic vectors, in degrees | `error_deg` |
-| Captured reference field strength | Strength of the last saved reference reading | `predicted_mag` |
+| Difference from saved coil-off ambient measurement | Length of the three-component difference; includes both strength and direction changes | `error_ut`; its components are `error` |
+| Angle to saved coil-off ambient measurement | Angle between the two magnetic vectors, in degrees | `error_deg` |
+| Saved coil-off ambient strength | Magnitude of the saved coil-off ambient measurement | `saved_coil_off_ambient_field_magnitude_ut` |
 | Board rotation since reference measurement | Angle between the board's reference and current orientations; not accumulated turning along its path | `turn` |
 | Board orientation: yaw / pitch / roll | Current rotation relative to the reference orientation, expressed as rotations about z, y and x in that order | `euler`, with quaternion `quat` |
 | Gyroscope zero-rate estimate | Apparent x/y/z rotation rates subtracted when estimating board orientation | `bias` |
@@ -227,12 +206,9 @@ The field angle is undefined when either vector has zero strength; the current
 `angle_deg` helper returns zero in that case. A displayed zero is then a fallback,
 not evidence that the field directions agree.
 
-Existing output names remain at the compatibility boundary: sample `predicted`
-is `reference_field`, `predicted_mag` is its magnitude, and CSV `predicted_*_ut`
-columns contain its components. Status JSON still uses `earth` for the same
-reference vector and `capturing: "earth"` for reference capture in progress.
-These historical names do not imply a separate Earth-only measurement, predicted
-field, or independently measured accuracy.
+CSV records the saved measurement as `saved_coil_off_ambient_x_ut`,
+`saved_coil_off_ambient_y_ut`, and `saved_coil_off_ambient_z_ut`.
+Status uses `capturing: "coil_off_ambient"` while a capture is in progress.
 
 ## Frames, origins, units, and time
 
@@ -360,7 +336,7 @@ orientation updates even before the first usable magnetic reference.
 
 Rotation calibration, called a tumble in the code, corrects sensor readings
 before the reference is measured and subtracted. It is separate from measuring
-the ambient/reference field.
+the coil-off ambient field.
 
 With the coil off, click **Calibrate magnetometer**. Slowly turn the PCB
 through different faces and diagonals while staying near one spot. The 3D
@@ -436,7 +412,7 @@ These names refer to different operations in the current code:
 | Mounting alignment | Magnetometer axes relative to gyro/accel axes | Same tumble; MMC mapping saved/applied, ICM fit displayed only |
 | Gyroscope zero-rate estimate (`bias`) | Rotation reported during an assumed rest | Automatic quiet windows; saved only at tumble completion |
 | Coil model calibration | Coil center, axis/strength and effective length | Known-position coil fields; map axes, points, and fitted model saved |
-| Reference field measurement | Field and pose used as the subtraction reference | Explicit coil-off capture; its current field reference is measured each run |
+| Coil-off ambient measurement | Field and pose used as the subtraction reference | Explicit coil-off capture; its current field reference is measured each run |
 
 The orientation filter starts from gravity with arbitrary heading. A
 successful coil-off capture aligns the board to the map using both gravity
@@ -649,7 +625,7 @@ python3 -m magtrack_src.recording.log_plot data/logs/<name>
 ```
 
 File contents and limits are defined below. Blank CSV cells mean a value is not
-available, such as a missing fresh magnetic reading or reference field.
+available, such as a missing fresh magnetic reading or saved coil-off ambient measurement.
 
 ## Persistence, streaming, and reproducibility
 
@@ -684,9 +660,10 @@ Missing files are a normal first run. A malformed or unreadable file is left
 untouched and ignored as a whole: sensor corrections return to their defaults,
 mounting remains unknown, or coil tracking remains unconfigured. Startup exposes
 the reason in the relevant sensor or position status message. Older sensor
-files missing bias/gains retain zero/unit defaults. Older reference-relative
-coil files are left untouched and cannot be used with the absolute-field
-solver. Current coil files use format version 2 and a saved map frame.
+files missing bias/gains retain zero/unit defaults. Coil files use format version 3, absolute coil-field measurements, and a saved
+map frame when axes are set. The frame stores its alignment measurement as
+`global_axes_coil_off_ambient_field_ut`. If the app reports an unsupported
+map format at startup, move that file aside before recording a new map.
 
 Sensor correction, mounting, last-tumble log and coil saves use complete-file
 replacement. Serialization rejects nonfinite JSON numbers before replacement;
